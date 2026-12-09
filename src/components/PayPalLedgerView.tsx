@@ -243,7 +243,7 @@ export const PayPalLedgerView: React.FC<PayPalLedgerViewProps> = ({
               {snapshot.agents.length === 0 ? (
                 <div className="py-8 text-center text-xs text-[#475569] bg-[#F5F3EB] border-2 border-[#1B1F24] rounded-xs p-4 space-y-1">
                   <p className="font-btn text-sm font-bold text-[#1E293B]">Balances will appear here</p>
-                  <p>Every top-up, takeover, and refund for your drones is listed once you launch.</p>
+                  <p>Every top-up, takeover, and refund for your bots is listed once you launch.</p>
                 </div>
               ) : (
                 <div className="divide-y-2 divide-[#1B1F24] border-2 border-[#1B1F24] rounded-xs bg-white">

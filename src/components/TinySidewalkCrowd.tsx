@@ -126,7 +126,11 @@ export const TinySidewalkCrowd: React.FC<TinySidewalkCrowdProps> = ({
   const jointStroke = isDarkMode ? '#232730' : '#7C8087';
 
   return (
-    <div className="relative w-full h-[88px] sm:h-[96px] select-none pointer-events-none overflow-x-clip overflow-y-visible z-30">
+    <div
+      className={`relative w-full h-[88px] sm:h-[96px] select-none pointer-events-none overflow-x-clip overflow-y-visible ${
+        highlightVendorForTour ? 'z-50' : 'z-10'
+      }`}
+    >
       {/* 2.5D Perspective Concrete Sidewalk & Curb */}
       <svg
         className="absolute inset-0 w-full h-full transition-colors duration-300 pointer-events-none"

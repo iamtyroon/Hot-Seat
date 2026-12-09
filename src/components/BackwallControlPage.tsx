@@ -698,7 +698,7 @@ export const BackwallControlPage: React.FC<BackwallControlPageProps> = ({
                 {onboardingStep === 4 ? (
                   <div className="text-xs text-slate-600 dark:text-slate-400">
                     <span className="font-semibold text-slate-900 dark:text-slate-200">
-                      Sign in to fund your drone
+                      Sign in to fund your bot
                     </span>{' '}
                     so refunds for unused time come back to you. Optional for a sandbox launch.
                   </div>
@@ -967,7 +967,7 @@ export const BackwallControlPage: React.FC<BackwallControlPageProps> = ({
                   {onboardingStep === 4 && (
                     <div className="space-y-2.5">
                       <p className="text-[13px] text-slate-300 leading-relaxed">
-                        Pick how your drone bids and a starting wallet. Then hit{' '}
+                        Pick how your bot bids and a starting wallet. Then hit{' '}
                         <strong className="text-[#FFE66D]">Fund &amp; Launch</strong> at the bottom.
                       </p>
                       <div className="flex items-center justify-between gap-2">
@@ -1148,7 +1148,7 @@ export const BackwallControlPage: React.FC<BackwallControlPageProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-slate-200/80 dark:border-slate-800">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Drone Spray Color
+                      Swarm Cursor &amp; Accent Color
                     </label>
                     <div className="flex items-center gap-2">
                       {[
@@ -1426,17 +1426,17 @@ export const BackwallControlPage: React.FC<BackwallControlPageProps> = ({
                 {snapshot.agents.length === 0 ? (
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-6 text-center space-y-2">
                     <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                      Your drones will show up here
+                      Your bots will show up here
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      A drone bids for the #1 spot for you and refunds unused time if it gets outbid.
+                      An autonomous bot bids for the #1 spot for you and refunds unused time if it gets outbid.
                     </p>
                     <button
                       type="button"
                       onClick={() => setActiveTab('deploy')}
                       className="mt-2 px-4 py-2 rounded-lg bg-[#FF4733] text-white text-xs font-semibold cursor-pointer"
                     >
-                      Launch your first drone
+                      Launch your first bot
                     </button>
                   </div>
                 ) : (

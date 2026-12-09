@@ -198,51 +198,82 @@ export function App() {
 
   useEffect(() => {
     let es: EventSource | null = null;
+    let lastSseAt = 0;
+    let lastTopLayerId: string | null = null;
+    let disposed = false;
+
+    const applyIncomingSnapshot = (data: ArenaSnapshot) => {
+      if (disposed) return;
+      const incomingTopId =
+        data.wallLayers.length > 0 ? data.wallLayers[data.wallLayers.length - 1].id : null;
+      if (
+        prevTakeoverCountRef.current !== null &&
+        data.billboard.totalTakeoversCount > prevTakeoverCountRef.current
+      ) {
+        playSpraySound();
+      }
+      prevTakeoverCountRef.current = data.billboard.totalTakeoversCount;
+
+      // First time one of this browser's bots is knocked off #1, explain what happens next.
+      const kickedId = data.billboard.lastKickedAgentId;
+      if (
+        kickedId &&
+        kickedId !== prevKickedAgentIdRef.current &&
+        myAgentIdsRef.current.includes(kickedId) &&
+        claimOneTimeTip('first_outbid')
+      ) {
+        const kickedName =
+          data.agents.find((a) => a.id === kickedId)?.companyName || 'Your app';
+        showToast(
+          `${kickedName} was outbid. Unused time is refunded to its wallet, and the bot will try to take #1 back.`,
+          8000
+        );
+      }
+      prevKickedAgentIdRef.current = kickedId;
+      lastTopLayerId = incomingTopId;
+      setSnapshot(data);
+    };
 
     fetch('/api/arena/snapshot')
       .then((r) => r.json())
       .then((data: ArenaSnapshot) => {
-        setSnapshot(data);
-        prevTakeoverCountRef.current = data.billboard.totalTakeoversCount;
-        prevKickedAgentIdRef.current = data.billboard.lastKickedAgentId;
+        applyIncomingSnapshot(data);
       })
       .catch(() => {});
 
     es = new EventSource('/api/arena/stream');
     es.onmessage = (event) => {
       try {
+        lastSseAt = Date.now();
         const data: ArenaSnapshot = JSON.parse(event.data);
-        if (
-          prevTakeoverCountRef.current !== null &&
-          data.billboard.totalTakeoversCount > prevTakeoverCountRef.current
-        ) {
-          playSpraySound();
-        }
-        prevTakeoverCountRef.current = data.billboard.totalTakeoversCount;
-
-        // First time one of this browser's drones is knocked off #1, explain what happens next.
-        const kickedId = data.billboard.lastKickedAgentId;
-        if (
-          kickedId &&
-          kickedId !== prevKickedAgentIdRef.current &&
-          myAgentIdsRef.current.includes(kickedId) &&
-          claimOneTimeTip('first_outbid')
-        ) {
-          const kickedName =
-            data.agents.find((a) => a.id === kickedId)?.companyName || 'Your app';
-          showToast(
-            `${kickedName} was outbid. Unused time is refunded to its wallet, and the drone will try to take #1 back.`,
-            8000
-          );
-        }
-        prevKickedAgentIdRef.current = kickedId;
-        setSnapshot(data);
+        applyIncomingSnapshot(data);
       } catch {
         // Ignore parse error
       }
     };
 
+    // Fallback poll in case proxy buffers or drops SSE frames
+    const pollInterval = window.setInterval(() => {
+      if (Date.now() - lastSseAt < 2200) return;
+      fetch('/api/arena/snapshot')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: ArenaSnapshot | null) => {
+          if (!data || disposed) return;
+          const topId =
+            data.wallLayers.length > 0 ? data.wallLayers[data.wallLayers.length - 1].id : null;
+          if (
+            topId !== lastTopLayerId ||
+            data.billboard.totalTakeoversCount !== prevTakeoverCountRef.current
+          ) {
+            applyIncomingSnapshot(data);
+          }
+        })
+        .catch(() => {});
+    }, 2000);
+
     return () => {
+      disposed = true;
+      window.clearInterval(pollInterval);
       es?.close();
     };
   }, [soundEnabled]);

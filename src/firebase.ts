@@ -1,11 +1,12 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
   signOut as firebaseSignOut,
-  onAuthStateChanged,
-  User as FirebaseUser,
+  onAuthStateChanged as firebaseOnAuthStateChanged,
+  type Auth,
+  type User as FirebaseUser,
 } from 'firebase/auth';
 import {
   getFirestore,
@@ -20,6 +21,7 @@ import {
   query,
   where,
   serverTimestamp,
+  type Firestore,
 } from 'firebase/firestore';
 interface FirebaseAppletConfig {
   projectId: string;
@@ -65,9 +67,24 @@ const firebaseConfig: FirebaseAppletConfig = {
   measurementId: env.VITE_FIREBASE_MEASUREMENT_ID || localFileConfig.measurementId || '',
 };
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.appId);
+
+let app: FirebaseApp | null = null;
+let firebaseDb: Firestore | null = null;
+let firebaseAuth: Auth | null = null;
+
+if (isFirebaseConfigured) {
+  try {
+    app = initializeApp(firebaseConfig);
+    firebaseDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    firebaseAuth = getAuth(app);
+  } catch (error) {
+    console.warn('Firebase initialization skipped:', error);
+  }
+}
+
+export const db = firebaseDb as Firestore;
+export const auth = (firebaseAuth || ({ currentUser: null } as unknown as Auth));
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -142,8 +159,9 @@ export function handleFirestoreError(
 
 // Validate connection to Firestore on boot
 async function testConnection() {
+  if (!isFirebaseConfigured || !firebaseDb) return;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(firebaseDb, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
@@ -295,19 +313,32 @@ export async function signInWithGooglePopup(): Promise<{
   email: string;
   paypalEmail: string;
 }> {
-  const cred = await signInWithPopup(auth, googleProvider);
+  if (!isFirebaseConfigured || !firebaseAuth) {
+    throw new Error('Firebase authentication is not configured.');
+  }
+  const cred = await signInWithPopup(firebaseAuth, googleProvider);
   return syncFirebaseUserToFirestore(cred.user);
 }
 
 export async function signOutFirebaseUser(): Promise<void> {
-  await firebaseSignOut(auth);
+  if (!isFirebaseConfigured || !firebaseAuth) return;
+  await firebaseSignOut(firebaseAuth);
 }
 
-export { onAuthStateChanged };
+export function onAuthStateChanged(
+  authInstance: Auth,
+  callback: (user: FirebaseUser | null) => void
+): () => void {
+  if (!isFirebaseConfigured || !firebaseAuth) {
+    return () => {};
+  }
+  return firebaseOnAuthStateChanged(authInstance, callback);
+}
+
 export type { FirebaseUser };
 
 export async function listUserAuthorizedDomains(uid: string): Promise<AuthorizedDomainEntry[]> {
-  if (!isAdminEmail(auth.currentUser?.email)) {
+  if (!isFirebaseConfigured || !firebaseDb || !isAdminEmail(auth.currentUser?.email)) {
     return DEFAULT_WHITELISTED_DOMAINS;
   }
   const path = `users/${uid}/domains`;

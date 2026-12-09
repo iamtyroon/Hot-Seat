@@ -167,7 +167,6 @@ const SQLITE_SCHEMA = `
 `;
 
 await initializeStorage(SQLITE_SCHEMA);
-await seedInitialArena();
 
 // Vibrant Cartoon Street-Art Palettes
 const SPRAY_THEMES = [
@@ -714,7 +713,246 @@ async function seedInitialArena() {
     'INIT',
     'BASE RATE'
   );
+
+  // In local preview (in-memory SQLite without Neon), seed an active 6-bot swarm so the
+  // autonomous cursor swarm, HUD telemetry, and Rival Blitz work immediately on load.
+  if (!hasDurableStorage) {
+    const existingCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM agents').get()) as { cnt: number } | undefined;
+    if (!existingCount || Number(existingCount.cnt) === 0) {
+      const previewBots = [
+        {
+          id: 'bot-neonlabs',
+          ownerName: 'NeonLabs Swarm',
+          companyName: 'NEONLABS',
+          companyUrl: 'neonlabs.ai',
+          balanceCents: 15000,
+          dailyBudgetCents: 60000,
+          goal: 'Hold #1 aggressively and retaliate immediately whenever kicked off.',
+          strategy: {
+            personality: 'aggressive',
+            maxRateCentsPerMin: 180,
+            entryMaxMultiple: 9.0,
+            retaliateOnKick: true,
+            retaliateTargetCompany: 'ANY',
+            peakHoursOnly: false,
+            dailyBudgetCents: 60000,
+            minWaitSeconds: 5,
+            summaryExplanation: 'Aggressive wall defender with instant retaliation up to 9x base.',
+          },
+          headlines: [
+            'ZERO-LATENCY AI INFERENCE CLUSTERS',
+            'SHIP GPU AGENTS 10X FASTER ON NEONLABS',
+            'AUTONOMOUS COMPUTE THAT SCALES IN MS',
+          ],
+          sprayColor: '#00F0FF',
+          textColor: '#0B0F17',
+          accentColor: '#FFE600',
+          templateId: 'SKATE_DECK',
+          decision: 'Holding billboard spot — patrolling perimeter',
+        },
+        {
+          id: 'bot-apex',
+          ownerName: 'Apex Research',
+          companyName: 'APEX.AI',
+          companyUrl: 'apex.ai',
+          balanceCents: 15000,
+          dailyBudgetCents: 60000,
+          goal: 'Snipe the billboard whenever price cools below 8.5x base.',
+          strategy: {
+            personality: 'sniper',
+            maxRateCentsPerMin: 170,
+            entryMaxMultiple: 8.5,
+            retaliateOnKick: true,
+            retaliateTargetCompany: 'NEONLABS',
+            peakHoursOnly: false,
+            dailyBudgetCents: 60000,
+            minWaitSeconds: 5,
+            summaryExplanation: 'Sniper targeting NEONLABS and dips below 8.5x base.',
+          },
+          headlines: [
+            'MULTI-AGENT WORKFLOWS THAT NEVER SLEEP',
+            'BENCHMARK #1 REASONING ENGINE · APEX.AI',
+            'AUTOMATE PRODUCTION OPS IN 60 SECONDS',
+          ],
+          sprayColor: '#FF2E93',
+          textColor: '#FFFFFF',
+          accentColor: '#FFE600',
+          templateId: 'BOMB_BURST',
+          decision: 'Snipe rule armed — tracking 10m price decay',
+        },
+        {
+          id: 'bot-synthflow',
+          ownerName: 'SynthFlow Inc',
+          companyName: 'SYNTHFLOW',
+          companyUrl: 'synthflow.dev',
+          balanceCents: 15000,
+          dailyBudgetCents: 60000,
+          goal: 'Wait for decay dips below 8x and claim 5-minute spotlight.',
+          strategy: {
+            personality: 'sniper',
+            maxRateCentsPerMin: 160,
+            entryMaxMultiple: 8.0,
+            retaliateOnKick: false,
+            retaliateTargetCompany: '',
+            peakHoursOnly: false,
+            dailyBudgetCents: 60000,
+            minWaitSeconds: 5,
+            summaryExplanation: 'Precision dip sniper armed below 8.0x base rate.',
+          },
+          headlines: [
+            'REALTIME VOICE AGENTS AT 180MS LATENCY',
+            'BUILD VOICE SWARMS WITH SYNTHFLOW SDK',
+            'ZERO-CONFIG TELEPHONY FOR AI TEAMS',
+          ],
+          sprayColor: '#10B981',
+          textColor: '#ECFDF5',
+          accentColor: '#A7F3D0',
+          templateId: 'NEON_ARCADE',
+          decision: 'Watching decay curve for entry window',
+        },
+        {
+          id: 'bot-kinetic',
+          ownerName: 'Kinetic Labs',
+          companyName: 'KINETIC',
+          companyUrl: 'kinetic.so',
+          balanceCents: 15000,
+          dailyBudgetCents: 60000,
+          goal: 'Accumulate wall time below 7.5x base.',
+          strategy: {
+            personality: 'patient',
+            maxRateCentsPerMin: 150,
+            entryMaxMultiple: 7.5,
+            retaliateOnKick: false,
+            retaliateTargetCompany: '',
+            peakHoursOnly: false,
+            dailyBudgetCents: 60000,
+            minWaitSeconds: 6,
+            summaryExplanation: 'Accumulator entering at cooled decay prices.',
+          },
+          headlines: [
+            'DESIGN-TO-CODE AT 60FPS WITH KINETIC',
+            'MOTION PRIMITIVES BUILT FOR AI INTERFACES',
+            'SHIP LIVING INTERFACES IN ONE PROMPT',
+          ],
+          sprayColor: '#F59E0B',
+          textColor: '#111318',
+          accentColor: '#FF4733',
+          templateId: 'CROWN_TAG',
+          decision: 'Standing by near margin — ready to bid',
+        },
+        {
+          id: 'bot-voltgrid',
+          ownerName: 'VoltGrid Cloud',
+          companyName: 'VOLTGRID',
+          companyUrl: 'voltgrid.io',
+          balanceCents: 15000,
+          dailyBudgetCents: 60000,
+          goal: 'Claim wall during live crowd traffic spikes up to 8.5x base.',
+          strategy: {
+            personality: 'peak',
+            maxRateCentsPerMin: 170,
+            entryMaxMultiple: 8.5,
+            retaliateOnKick: false,
+            retaliateTargetCompany: '',
+            peakHoursOnly: false,
+            dailyBudgetCents: 60000,
+            minWaitSeconds: 5,
+            summaryExplanation: 'Traffic-reactive bidder targeting up to 8.5x base.',
+          },
+          headlines: [
+            'SERVERLESS EDGE GPUS IN 42 REGIONS',
+            'CUT AI INFERENCE BILLS BY 68% TODAY',
+            'COLD START UNDER 40MS · VOLTGRID.IO',
+          ],
+          sprayColor: '#A855F7',
+          textColor: '#181E2C',
+          accentColor: '#E11D48',
+          templateId: 'WHEATPASTE_POSTER',
+          decision: 'Evaluating crowd traffic & rate momentum',
+        },
+        {
+          id: 'bot-pyrostack',
+          ownerName: 'PyroStack',
+          companyName: 'PYROSTACK',
+          companyUrl: 'pyrostack.sh',
+          balanceCents: 15000,
+          dailyBudgetCents: 60000,
+          goal: 'Fight NEONLABS and take #1 back whenever outbid.',
+          strategy: {
+            personality: 'aggressive',
+            maxRateCentsPerMin: 175,
+            entryMaxMultiple: 8.75,
+            retaliateOnKick: true,
+            retaliateTargetCompany: 'NEONLABS',
+            peakHoursOnly: false,
+            dailyBudgetCents: 60000,
+            minWaitSeconds: 5,
+            summaryExplanation: 'Rival hunter targeting NEONLABS with instant counter-bids.',
+          },
+          headlines: [
+            'DEPLOY FULL-STACK AI APPS IN 8 SECONDS',
+            'INSTANT SANDBOXES FOR AUTONOMOUS AGENTS',
+            'PYROSTACK.SH · ZERO OPS INFRASTRUCTURE',
+          ],
+          sprayColor: '#FF5A36',
+          textColor: '#111318',
+          accentColor: '#2563EB',
+          templateId: 'SPRAY_CLOUD',
+          decision: 'Tracking NEONLABS — ready to counter-snipe',
+        },
+      ];
+
+      for (const bot of previewBots) {
+        await db.prepare(
+          `INSERT INTO agents (
+            id, owner_name, paypal_email, company_name, company_url, logo_data_url,
+            balance_cents, daily_spent_cents, daily_budget_cents,
+            goal_plain_english, compiled_strategy_json, headline_options_json,
+            active_headline, moderation_status, moderation_note,
+            spray_color, text_color, accent_color, template_id, is_active, is_seeded, last_bid_at_ms, last_decision_text
+          ) VALUES (?, ?, ?, ?, ?, '', ?, 0, ?, ?, ?, ?, ?, 'approved', 'Seeded swarm demo bot', ?, ?, ?, ?, 1, 1, ?, ?)`
+        ).run(
+          bot.id,
+          bot.ownerName,
+          `${bot.id}@hotseat.wall`,
+          bot.companyName,
+          bot.companyUrl,
+          bot.balanceCents,
+          bot.dailyBudgetCents,
+          bot.goal,
+          JSON.stringify(bot.strategy),
+          JSON.stringify(bot.headlines),
+          bot.headlines[0],
+          bot.sprayColor,
+          bot.textColor,
+          bot.accentColor,
+          bot.templateId,
+          nowMs - 20000,
+          bot.decision
+        );
+      }
+
+      try {
+        await executeAtomicTakeover({
+          buyerAgentId: 'bot-apex',
+          idempotencyKey: `seed-init-apex-${nowMs}`,
+          triggerReason: 'Initial opening wall hold',
+          nowMs: nowMs - 24000,
+        });
+        await executeAtomicTakeover({
+          buyerAgentId: 'bot-voltgrid',
+          idempotencyKey: `seed-init-voltgrid-${nowMs}`,
+          triggerReason: 'Initial swarm takeover on wall boot',
+          nowMs: nowMs - 12000,
+        });
+      } catch (err) {
+        console.error('[seedInitialArena] initial takeover failed:', err);
+      }
+    }
+  }
 }
+
+await seedInitialArena();
 
 let totalWallViewsCount = process.env.VERCEL === '1' ? 0 : 100;
 
@@ -764,7 +1002,9 @@ async function getArenaSnapshot(): Promise<any> {
   };
 
   const wallLayers = ((await db
-    .prepare('SELECT * FROM wall_layers ORDER BY layer_index ASC LIMIT 24')
+    .prepare(
+      'SELECT * FROM (SELECT * FROM wall_layers ORDER BY layer_index DESC LIMIT 24) sub ORDER BY layer_index ASC'
+    )
     .all()) as any[])
     .map((r: any) => ({
       id: r.id,
@@ -929,9 +1169,23 @@ export async function runDeterministicArenaTick() {
     await recordPricePoint(nowMs, metrics.currentDecayedRateCentsPerMin, takeoverRate);
   }
 
+  if (!hasDurableStorage && metrics.currentDecayedRateCentsPerMin > 75 && nowMs - board.last_takeover_at_ms > 5500) {
+    await db.prepare('UPDATE billboard_state SET cooling_offset_ms = cooling_offset_ms + ? WHERE id = 1').run(HALF_LIFE_MS);
+  }
+
   const activeAgents = (await db
     .prepare("SELECT * FROM agents WHERE is_active = 1 AND moderation_status = 'approved'")
     .all()) as any[];
+
+  if (!hasDurableStorage) {
+    for (const a of activeAgents) {
+      if (a.is_seeded && (a.balance_cents < blockCostCents * 2 || a.daily_spent_cents + blockCostCents > a.daily_budget_cents)) {
+        await db.prepare('UPDATE agents SET balance_cents = ?, daily_spent_cents = 0 WHERE id = ?').run(15000, a.id);
+        a.balance_cents = 15000;
+        a.daily_spent_cents = 0;
+      }
+    }
+  }
 
   const eligibleCandidates: { agent: any; priorityScore: number; reason: string }[] = [];
 
@@ -1059,12 +1313,14 @@ export async function runDeterministicArenaTick() {
   }
 
   if (eligibleCandidates.length > 0) {
-    eligibleCandidates.sort(
-      (a, b) => b.priorityScore + Math.random() * 12 - (a.priorityScore + Math.random() * 12)
-    );
+    eligibleCandidates.sort((a, b) => {
+      const jitterA = !hasDurableStorage ? Math.random() * 65 : Math.random() * 12;
+      const jitterB = !hasDurableStorage ? Math.random() * 65 : Math.random() * 12;
+      return b.priorityScore + jitterB - (a.priorityScore + jitterA);
+    });
 
     const timeSinceLastTakeover = nowMs - board.last_takeover_at_ms;
-    if (timeSinceLastTakeover >= 6500) {
+    if (timeSinceLastTakeover >= 5500) {
       const winner = eligibleCandidates[0];
       const headlines: string[] = JSON.parse(winner.agent.headline_options_json || '[]');
       const rotatedHeadline =
@@ -1094,7 +1350,7 @@ if (process.env.VERCEL !== '1' && process.env.HOTSEAT_ARENA_WORKER !== '1') {
     void runDeterministicArenaTick()
       .then(() => samplePublisherLeaseHours())
       .catch((error) => console.error('Arena tick failed:', error));
-  }, 3500);
+  }, 2500);
 }
 
 const ADMIN_EMAIL = 'imtyroon@gmail.com';
@@ -1402,15 +1658,26 @@ async function startServer() {
 
   app.get('/api/arena/stream', async (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
     res.write(`data: ${JSON.stringify(await getArenaSnapshot())}\n\n`);
     sseClients.add(res);
     broadcastSnapshot();
 
+    const keepAliveTimer = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        clearInterval(keepAliveTimer);
+        sseClients.delete(res);
+      }
+    }, 15000);
+
     req.on('close', () => {
+      clearInterval(keepAliveTimer);
       sseClients.delete(res);
       broadcastSnapshot();
     });

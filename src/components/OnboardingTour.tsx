@@ -42,7 +42,7 @@ export function claimOneTimeTip(key: string): boolean {
 
 const MY_AGENTS_KEY = 'hotseat_my_agents_v1';
 
-/** Agent ids launched from this browser, used to tell "your" drone apart from rivals. */
+/** Agent ids launched from this browser, used to tell "your" bot apart from rivals. */
 export function readMyAgentIds(): string[] {
   try {
     const raw = window.localStorage.getItem(MY_AGENTS_KEY);
