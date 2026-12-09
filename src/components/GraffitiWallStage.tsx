@@ -26,8 +26,6 @@ import {
   Moon,
   Crosshair,
   SprayCan,
-  ImagePlus,
-  X,
   Crown,
   Flame,
   Plus,
@@ -43,9 +41,6 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 
 interface GraffitiWallStageProps {
   snapshot: ArenaSnapshot;
-  isDarkMode: boolean;
-  themePreference: ThemePreference;
-  onCycleThemePreference: () => void;
   userAccount: UserAccount | null;
   selectedManualAgentId: string;
   onSelectManualAgentId: (id: string) => void;
@@ -722,9 +717,6 @@ const MechaPainterDrone: React.FC<MechaPainterDroneProps> = ({
 
 export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
   snapshot,
-  isDarkMode,
-  themePreference,
-  onCycleThemePreference,
   userAccount,
   selectedManualAgentId,
   onSelectManualAgentId,
@@ -744,6 +736,11 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
   onStartOnboarding,
 }) => {
   const { billboard, wallLayers, agents } = snapshot;
+
+  // Daylight only — no dark mode, no lamps.
+  const isDarkMode = false;
+  const lightsOn = false;
+
   const [peelOpacity, setPeelOpacity] = useState<number>(100);
   const [inspectedLayer, setInspectedLayer] = useState<WallLayer | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<AdTemplateId>('BOMB_BURST');
@@ -771,36 +768,7 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
     wallLayers.length > 0 ? wallLayers[wallLayers.length - 1].id : null
   );
 
-  // Dynamic lamps: automatically ON whenever it is Night (dark mode), OFF during the Day
-  const lightsOn = isDarkMode;
-
-  const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxDim = 240;
-        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/png');
-          setCustomLogoDataUrl(dataUrl);
-          if (billboard.currentHolderAgentId && onUpdateHolderLogo) {
-            onUpdateHolderLogo(billboard.currentHolderAgentId, dataUrl, selectedTemplateId);
-          }
-        }
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
-  };
+  // Live Two-Drone Snipe Takeover Animation State
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 250);
@@ -1700,123 +1668,6 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
             ))}
           </g>
 
-          {/* Volumetric Floodlight & Streetlamp Cones */}
-          {lightsOn && (
-            <g
-              className="animate-lamp-glow"
-              style={{ mixBlendMode: isDarkMode ? 'screen' : 'multiply' }}
-            >
-              <ellipse cx="720" cy="360" rx="520" ry="290" fill="url(#wallLightPool)" />
-
-              {FLOODLIGHT_X.map((lx) => (
-                <g key={`cone-${lx}`}>
-                  <polygon
-                    points={`${lx - 18},36 ${lx + 18},36 ${lx + 240},640 ${lx - 240},640`}
-                    fill="url(#floodConeGrad)"
-                  />
-                  <circle cx={lx} cy="38" r="34" fill="url(#bulbHalo)" />
-                </g>
-              ))}
-
-              <polygon
-                points="1392,144 1424,144 1440,740 1050,740"
-                fill="url(#streetLampConeGrad)"
-              />
-              <circle cx="1408" cy="144" r="48" fill="url(#bulbHalo)" />
-            </g>
-          )}
-
-          {/* 3 Overhead Gooseneck Floodlight Fixtures */}
-          {FLOODLIGHT_X.map((lx) => (
-            <g key={`fixture-${lx}`} stroke="#1B1F24" strokeWidth="2.4" strokeLinejoin="round">
-              <rect
-                x={lx - 10}
-                y="6"
-                width="20"
-                height="10"
-                rx="2"
-                fill={isDarkMode ? '#334155' : '#64748B'}
-              />
-              <path
-                d={`M ${lx},12 Q ${lx},24 ${lx},30`}
-                fill="none"
-                stroke="#334155"
-                strokeWidth="5"
-              />
-              <path
-                d={`M ${lx - 22},38 Q ${lx},20 ${lx + 22},38 Z`}
-                fill={isDarkMode ? '#1E293B' : '#475569'}
-              />
-              <ellipse
-                cx={lx}
-                cy="39"
-                rx="14"
-                ry="4.5"
-                fill={lightsOn ? '#FFF3A1' : '#64748B'}
-              />
-            </g>
-          ))}
-
-          {/* Right Curved Cartoon Streetlamp Post */}
-          <g stroke="#1B1F24" strokeWidth="2.8" strokeLinejoin="round">
-            <rect
-              x="1342"
-              y="138"
-              width="6"
-              height="622"
-              fill="#000000"
-              opacity={isDarkMode ? '0.45' : '0.14'}
-              stroke="none"
-            />
-            <rect
-              x="1348"
-              y="132"
-              width="12"
-              height="628"
-              fill={isDarkMode ? '#475569' : '#7D8590'}
-            />
-            <rect
-              x="1345"
-              y="220"
-              width="18"
-              height="8"
-              rx="2"
-              fill={isDarkMode ? '#334155' : '#5A626C'}
-            />
-            <path
-              d="M 1354,138 C 1354,92 1405,92 1408,132"
-              fill="none"
-              stroke={isDarkMode ? '#475569' : '#7D8590'}
-              strokeWidth="10"
-            />
-            <path
-              d="M 1354,138 C 1354,92 1405,92 1408,132"
-              fill="none"
-              stroke="#1B1F24"
-              strokeWidth="2.8"
-            />
-            <ellipse
-              cx="1408"
-              cy="143"
-              rx="22"
-              ry="8.5"
-              fill={lightsOn ? '#FFE66D' : '#64748B'}
-            />
-            {lightsOn && (
-              <ellipse
-                cx="1408"
-                cy="144"
-                rx="13"
-                ry="4.5"
-                fill="#FFFFFF"
-                stroke="none"
-              />
-            )}
-            <path
-              d="M 1380,140 Q 1408,116 1436,140 Z"
-              fill={isDarkMode ? '#334155' : '#5A626C'}
-            />
-          </g>
         </svg>
 
         {/* DIEGETIC SCENE HEADER: Street Signpost, Overhead Patrol UAV & Top Floodlight Hanging Kill-Feed */}
@@ -1860,34 +1711,21 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
                     <span className="font-mono tabular-nums text-[#FFE66D]">{tinyPeopleCount}</span>
                     <span>Tiny People</span>
                   </div>
+
+                  {userAccount && (
+                    <div
+                      className="px-2 py-0.5 bg-[#1B4332] border border-[#95D5B2]/40 rounded-xs flex items-center gap-1.5"
+                      title={`Signed in as ${userAccount.name} (${userAccount.email})`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+                      <span className="text-[11px] font-ui font-bold text-[#D8F3DC]">{userAccount.name}</span>
+                      <span className="text-[10px] font-ui text-[#95D5B2]/70">
+                        {userAccount.email}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
-
-              {/* Day / Night Streetlight Toggle */}
-              <button
-                type="button"
-                onClick={onCycleThemePreference}
-                className={`street-ui-btn px-2.5 py-1 rounded-xs text-[11px] font-extrabold uppercase flex items-center gap-1.5 cursor-pointer ${
-                  isDarkMode
-                    ? 'bg-[#0F172A] text-[#FFE66D]'
-                    : 'bg-[#FFFDF7] text-[#181B20]'
-                }`}
-                title="Synced with System Theme & Time of Day (Night automatically turns street lamps ON). Click to cycle Auto / Day / Night."
-              >
-                {isDarkMode ? (
-                  <>
-                    <Moon className="w-3 h-3 text-[#FFE66D] fill-current" />
-                    <span>
-                      {themePreference === 'system' ? 'Auto · Night' : 'Night · Lamps On'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Sun className="w-3 h-3 text-[#D97706] fill-current" />
-                    <span>{themePreference === 'system' ? 'Auto · Day' : 'Daylight'}</span>
-                  </>
-                )}
-              </button>
 
               {/* Guided Onboarding Tour Trigger Button */}
               {onStartOnboarding && (
@@ -2551,45 +2389,6 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    onNavigateBrick('studio');
-                    if (onboardingStep === 1) {
-                      onAdvanceOnboarding?.(2);
-                    }
-                  }}
-                  className={`street-ui-btn px-3 py-1 rounded-xs font-btn font-bold text-xs uppercase inline-flex items-center gap-1 cursor-pointer ${
-                    onboardingStep === 1
-                      ? 'bg-[#FF4733] text-white ring-3 ring-[#FFE66D] motion-safe:animate-pulse'
-                      : 'bg-[#262B33] hover:bg-[#323944] text-white'
-                  }`}
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#7CFF00]" />
-                  <span>Launch Web App</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigateBrick('studio')}
-                  title={
-                    userAccount
-                      ? `Signed in as ${userAccount.name} (${userAccount.email}) — Click to manage account & domains`
-                      : 'Sign in with Google or PayPal Sandbox'
-                  }
-                  className={`street-ui-btn px-2.5 py-1 rounded-xs font-btn font-bold text-xs uppercase inline-flex items-center gap-1.5 cursor-pointer ${
-                    userAccount
-                      ? 'bg-[#1B4332] text-[#95D5B2]'
-                      : 'bg-[#1E293B] hover:bg-[#334155] text-[#FFE66D]'
-                  }`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      userAccount ? 'bg-[#10B981]' : 'bg-[#FFE66D]'
-                    }`}
-                  />
-                  <span>{userAccount ? userAccount.name : 'Sign In'}</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => onNavigateBrick('publishers')}
                   className="street-ui-btn px-2.5 py-1 rounded-xs font-btn font-bold text-xs uppercase inline-flex items-center gap-1.5 cursor-pointer bg-[#17324A] hover:bg-[#21425F] text-[#B9E7FF]"
                 >
@@ -2600,90 +2399,6 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
 
             {/* ROW 2: AD TEMPLATE SELECTOR, LOGO UPLOAD, DIRECT SPRAY OVER & DEMO CONTROLS */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-              {/* Left: Startup Billboard Template Buttons + Upload Logo Button */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-btn font-extrabold uppercase text-[#94A3B8] mr-1 inline-flex items-center gap-1">
-                  <SprayCan className="w-3.5 h-3.5 text-[#FFE66D]" />
-                  <span>Style:</span>
-                </span>
-                {AD_TEMPLATES.map((tpl) => {
-                  const isSelected = selectedTemplateId === tpl.id;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedTemplateId(tpl.id);
-                        if (billboard.currentHolderAgentId && onUpdateHolderLogo) {
-                          onUpdateHolderLogo(
-                            billboard.currentHolderAgentId,
-                            customLogoDataUrl || topLayer?.logoDataUrl || '',
-                            tpl.id
-                          );
-                        }
-                      }}
-                      title={tpl.tagline}
-                      className={`street-ui-btn px-2.5 py-1 rounded-xs text-xs font-ui font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#FFE66D] text-[#141414]'
-                          : 'bg-[#262B33] text-[#E2E8F0] hover:bg-[#323944]'
-                      }`}
-                    >
-                      <span className="inline-flex items-center -space-x-1 shrink-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full border border-[#141414]"
-                          style={{ backgroundColor: tpl.swatchColor }}
-                        />
-                        <span
-                          className="w-2.5 h-2.5 rounded-full border border-[#141414]"
-                          style={{ backgroundColor: tpl.accentSwatch }}
-                        />
-                      </span>
-                      <span>{tpl.name}</span>
-                    </button>
-                  );
-                })}
-
-                {/* Upload Brand Logo Button */}
-                <label
-                  title="Upload your startup's logo to display inside the billboard ad"
-                  className="street-ui-btn ml-1 px-2.5 py-1 rounded-xs text-xs font-ui font-bold bg-[#262B33] hover:bg-[#323944] text-[#FFE66D] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ImagePlus className="w-3.5 h-3.5" />
-                  <span>{customLogoDataUrl ? 'Change Logo' : 'Upload Logo'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleLogoFileChange}
-                    className="hidden"
-                  />
-                </label>
-
-                {customLogoDataUrl && (
-                  <div className="inline-flex items-center gap-1 bg-[#111317] border-2 border-[#0E1014] rounded-xs px-1.5 py-0.5">
-                    <img
-                      src={customLogoDataUrl}
-                      alt="Uploaded logo"
-                      referrerPolicy="no-referrer"
-                      className="w-4 h-4 object-contain rounded-xs bg-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomLogoDataUrl('');
-                        if (billboard.currentHolderAgentId && onUpdateHolderLogo) {
-                          onUpdateHolderLogo(billboard.currentHolderAgentId, '', selectedTemplateId);
-                        }
-                      }}
-                      title="Remove uploaded logo"
-                      className="text-[#94A3B8] hover:text-white cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                )}
-              </div>
-
               {/* Right: Spray Over with Selected Agent + X-Ray Peel + Judge Tools */}
               <div className="flex flex-wrap items-center gap-2">
                 <button

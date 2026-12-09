@@ -3,7 +3,6 @@ import { ArenaSnapshot, CompiledStrategy } from './types';
 import {
   GraffitiWallStage,
   PageRoute,
-  ThemePreference,
 } from './components/GraffitiWallStage';
 import { BackwallControlPage, UserAccount } from './components/BackwallControlPage';
 import { PublisherDashboard } from './components/PublisherDashboard';
@@ -54,28 +53,6 @@ export function App() {
     setOnboardingStep(1);
   };
 
-  // System Light/Dark Mode & Time-of-Day Sync
-  const [themePreference, setThemePreference] = useState<ThemePreference>('system');
-  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    if (window.matchMedia) {
-      return window.matchMedia('(prefers-color-scheme: dark)').matches;
-    }
-    const hr = new Date().getHours();
-    return hr >= 19 || hr < 6;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleChange = (e: MediaQueryListEvent) => {
-      setSystemPrefersDark(e.matches);
-    };
-    setSystemPrefersDark(mediaQuery.matches);
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, []);
-
   useEffect(() => {
     const syncConsent = (event: StorageEvent) => {
       if (event.key === AUDIENCE_CONSENT_KEY) {
@@ -98,21 +75,6 @@ export function App() {
     const interval = window.setInterval(heartbeat, 30_000);
     return () => window.clearInterval(interval);
   }, [audienceConsent]);
-
-  const isDarkMode =
-    themePreference === 'system' ? systemPrefersDark : themePreference === 'dark';
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDarkMode);
-  }, [isDarkMode]);
-
-  const handleCycleThemePreference = () => {
-    setThemePreference((prev) => {
-      if (prev === 'system') return isDarkMode ? 'light' : 'dark';
-      if (prev === 'light') return 'dark';
-      return 'system';
-    });
-  };
 
   // Persistent User Account State (Firebase Google Auth / PayPal Sign-In)
   const [userAccount, setUserAccount] = useState<UserAccount | null>(() => {
@@ -495,9 +457,6 @@ export function App() {
 
       <GraffitiWallStage
         snapshot={snapshot}
-        isDarkMode={isDarkMode}
-        themePreference={themePreference}
-        onCycleThemePreference={handleCycleThemePreference}
         userAccount={userAccount}
         selectedManualAgentId={selectedManualAgentId}
         onSelectManualAgentId={setSelectedManualAgentId}
@@ -530,7 +489,7 @@ export function App() {
       {activePage !== 'wall' && !isEmbedMode && (
         activePage === 'publishers' ? (
           <PublisherDashboard
-            isDarkMode={isDarkMode}
+            isDarkMode={false}
             userAccount={userAccount}
             onSignIn={async () => {
               const account = await signInWithGooglePopup();
@@ -540,7 +499,7 @@ export function App() {
           />
         ) : <BackwallControlPage
           snapshot={snapshot}
-          isDarkMode={isDarkMode}
+          isDarkMode={false}
           userAccount={userAccount}
           onSignIn={handleSignIn}
           onSignOut={handleSignOut}
