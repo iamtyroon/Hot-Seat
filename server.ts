@@ -1478,11 +1478,14 @@ async function startServer() {
     const confirmedPaymentCollection = req.path === '/paypal/orders/create' && hasDurableStorage &&
       Boolean(runtimePayPalConfig.webhookId && runtimePayPalConfig.clientId && runtimePayPalConfig.clientSecret);
     const signedPayPalWebhook = req.path === '/paypal/webhooks/confirm' && hasDurableStorage;
+    // Demo only: public snipe and Rival Blitz on Vercel. Opt-in; in-memory state resets on cold start.
+    const demoArenaWrite = process.env.HOTSEAT_DEMO_ARENA === 'true' && !hasDurableStorage &&
+      (req.path === '/billboard/takeover' || req.path === '/arena/trigger-bidding-war');
     if (
       process.env.VERCEL === '1' &&
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
       req.path !== '/ai/compile-strategy' &&
-      !trustedGameAdsWrite && !confirmedPaymentCollection && !signedPayPalWebhook
+      !trustedGameAdsWrite && !confirmedPaymentCollection && !signedPayPalWebhook && !demoArenaWrite
     ) {
       res.status(503).json({
         error: 'Live arena storage is not configured. No changes or payments were processed.',
