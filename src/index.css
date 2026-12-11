@@ -82,6 +82,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.paint-edge {
+  filter: url(#paint-edge);
+}
+
 /* Chiseled Neo-Brutalist Street UI Button */
 .street-ui-btn {
   font-family: var(--font-btn);

@@ -1,7 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { AdTemplateId } from '../types';
 import { ModularAdPayload, ModularNodeKey } from './swarmTypes';
+import { getDemoAdBackdrop } from './demoAdBackdrops';
 
 interface ModularWallAdProps {
   ad: ModularAdPayload | null;
@@ -12,8 +13,6 @@ interface ModularWallAdProps {
 
 interface TemplateVisualSpec {
   panelBg: string;
-  panelBorder: string;
-  panelShadow: string;
   headlineColor: string;
   copyColor: string;
   badgeBg: string;
@@ -38,8 +37,6 @@ function getTemplateVisualSpec(
     case 'SKATE_DECK':
       return {
         panelBg: 'linear-gradient(135deg, rgba(17, 21, 56, 0.94) 0%, rgba(11, 14, 34, 0.96) 100%)',
-        panelBorder: '2.5px solid rgba(0, 240, 255, 0.55)',
-        panelShadow: '0 18px 40px rgba(0, 0, 0, 0.55)',
         headlineColor: '#F8FAFC',
         copyColor: '#CBD5E1',
         badgeBg: '#00F0FF',
@@ -55,8 +52,6 @@ function getTemplateVisualSpec(
     case 'CROWN_TAG':
       return {
         panelBg: 'linear-gradient(160deg, rgba(255, 250, 238, 0.94) 0%, rgba(246, 237, 214, 0.94) 100%)',
-        panelBorder: '3px solid #14171D',
-        panelShadow: '8px 8px 0px #14171D',
         headlineColor: '#111318',
         copyColor: '#334155',
         badgeBg: '#FF4733',
@@ -71,8 +66,6 @@ function getTemplateVisualSpec(
     case 'WHEATPASTE_POSTER':
       return {
         panelBg: 'linear-gradient(180deg, rgba(250, 246, 236, 0.96) 0%, rgba(241, 235, 222, 0.96) 100%)',
-        panelBorder: '2.5px solid #181E2C',
-        panelShadow: '0 16px 34px rgba(15, 23, 42, 0.35)',
         headlineColor: '#181E2C',
         copyColor: '#475569',
         badgeBg: '#A855F7',
@@ -87,8 +80,6 @@ function getTemplateVisualSpec(
     case 'SPRAY_CLOUD':
       return {
         panelBg: 'linear-gradient(145deg, rgba(16, 23, 40, 0.95) 0%, rgba(26, 36, 62, 0.94) 100%)',
-        panelBorder: '2.5px solid rgba(255, 90, 54, 0.65)',
-        panelShadow: '0 18px 36px rgba(9, 13, 24, 0.5)',
         headlineColor: '#FFFFFF',
         copyColor: '#CBD5E1',
         badgeBg: '#FF5A36',
@@ -103,8 +94,6 @@ function getTemplateVisualSpec(
     case 'NEON_ARCADE':
       return {
         panelBg: 'linear-gradient(150deg, rgba(7, 34, 30, 0.95) 0%, rgba(5, 22, 20, 0.96) 100%)',
-        panelBorder: '2.5px solid rgba(16, 185, 129, 0.65)',
-        panelShadow: '0 18px 38px rgba(0, 0, 0, 0.56)',
         headlineColor: '#ECFDF5',
         copyColor: '#A7F3D0',
         badgeBg: '#10B981',
@@ -120,8 +109,6 @@ function getTemplateVisualSpec(
     default:
       return {
         panelBg: 'linear-gradient(145deg, rgba(13, 17, 26, 0.95) 0%, rgba(19, 24, 38, 0.96) 100%)',
-        panelBorder: `2.5px solid ${neon}`,
-        panelShadow: `0 18px 42px rgba(0, 0, 0, 0.58), 0 0 0 1px ${neon}33`,
         headlineColor: '#FFFFFF',
         copyColor: '#CBD5E1',
         badgeBg: neon,
@@ -167,9 +154,13 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
     return buildMonogramLogoDataUrl(ad.companyName, spec.accentColor, spec.badgeText);
   }, [ad, spec]);
 
+  const [logoAspect, setLogoAspect] = useState(2);
+
   if (!ad || !spec) {
     return null;
   }
+
+  const backdrop = getDemoAdBackdrop(ad.agentId, ad.sprayColor);
 
   const normalizedUrl = ad.url
     ? ad.url.startsWith('http://') || ad.url.startsWith('https://')
@@ -181,27 +172,34 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
 
   return (
     <div
-      className="relative w-full max-w-[960px] mx-auto px-3 sm:px-6 py-4 select-none"
+      className="relative w-full h-full select-none"
       style={{
         opacity: peelOpacity / 100,
       }}
     >
-      <div className="relative w-full min-h-[250px] sm:min-h-[300px] md:min-h-[328px] flex flex-col justify-between p-6 sm:p-8 md:p-10">
+      {/* Roughens the panel edge like hand-painted paint; applied via .paint-edge */}
+      <svg aria-hidden="true" width="0" height="0" className="absolute">
+        <defs>
+          <filter id="paint-edge">
+            <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves={2} seed={3} result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale={8} xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </defs>
+      </svg>
+      <div className="relative w-full h-full min-h-[280px] flex flex-col justify-between p-6 sm:p-8 md:p-10">
         {/* NODE 1: Main ad backdrop / paint panel (hauling this away reveals bare bricks underneath!) */}
         <div
           ref={(el) => registerNodeRef('panel', el)}
           data-node="panel"
           style={{
             background: spec.panelBg,
-            border: spec.panelBorder,
-            boxShadow: spec.panelShadow,
             willChange: 'transform, opacity',
           }}
-          className="absolute inset-0 rounded-xl overflow-hidden pointer-events-none transition-shadow duration-150"
+          className="absolute inset-0 z-20 overflow-hidden pointer-events-none mix-blend-multiply opacity-90 paint-edge"
         >
           <div
             className="absolute inset-0 opacity-85"
-            style={{ backgroundImage: spec.gridOverlay }}
+            style={{ backgroundImage: backdrop?.image ?? spec.gridOverlay, backgroundSize: backdrop?.size }}
           />
         </div>
 
@@ -214,7 +212,7 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
             boxShadow: `0 0 18px ${spec.accentColor}66`,
             willChange: 'transform, opacity',
           }}
-          className="relative z-[2] block h-1.5 w-24 sm:w-36 rounded-full pointer-events-none"
+          className="relative z-[21] block h-1.5 w-24 sm:w-36 rounded-full pointer-events-none"
         />
 
         {/* NODE 3 & 4: Corner structural accents */}
@@ -225,7 +223,7 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
             borderColor: spec.accentColor,
             willChange: 'transform, opacity',
           }}
-          className="absolute top-3 left-3 w-5 h-5 border-t-[3px] border-l-[3px] rounded-tl-sm z-[2] pointer-events-none"
+          className="absolute top-3 left-3 w-5 h-5 border-t-[3px] border-l-[3px] rounded-tl-sm z-[21] pointer-events-none"
         />
         <span
           ref={(el) => registerNodeRef('accent-br', el)}
@@ -234,119 +232,126 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
             borderColor: spec.secondaryAccent,
             willChange: 'transform, opacity',
           }}
-          className="absolute bottom-3 right-3 w-5 h-5 border-b-[3px] border-r-[3px] rounded-br-sm z-[2] pointer-events-none"
+          className="absolute bottom-3 right-3 w-5 h-5 border-b-[3px] border-r-[3px] rounded-br-sm z-[21] pointer-events-none"
         />
 
-        {/* TOP HEADER ROW: Logo + Promo Badge */}
-        <div className="relative z-[3] flex flex-wrap items-center justify-between gap-3 mt-3">
-          <div className="flex items-center gap-3.5">
-            {/* NODE 5: Startup logo / icon badge */}
-            <img
-              ref={(el) => registerNodeRef('logo', el)}
-              data-node="logo"
-              src={logoSrc}
-              alt={`${ad.companyName} logo`}
-              referrerPolicy="no-referrer"
-              style={{
-                borderColor: spec.accentColor,
-                willChange: 'transform, opacity',
-              }}
-              className="w-11 h-11 sm:w-14 sm:h-14 rounded-xl object-cover border-2 shadow-lg bg-slate-900 pointer-events-none"
-            />
-
-            {/* NODE 6: Promo badge / pill */}
-            <span
-              ref={(el) => registerNodeRef('badge', el)}
-              data-node="badge"
-              style={{
-                backgroundColor: spec.badgeBg,
-                color: spec.badgeText,
-                borderColor: spec.badgeBorder,
-                willChange: 'transform, opacity',
-              }}
-              className="inline-flex items-center gap-2 px-3 py-1 rounded-md border-2 font-mono text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.12em] shadow-sm pointer-events-none"
-            >
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-current opacity-85"
+        {/* MIDDLE ROW: logo card beside the headline on wide walls, stacked on narrow ones */}
+        <div className="relative z-[22] flex-1 grid grid-cols-1 xl:grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-6 xl:gap-10">
+          {/* TOP HEADER ROW: Logo + Company Name */}
+          <div className="relative z-[22] min-w-0 flex flex-col items-center gap-2 text-center">
+            <div className="flex flex-col items-center gap-2">
+              {/* NODE 5: Startup logo / icon badge */}
+              <img
+                ref={(el) => registerNodeRef('logo', el)}
+                data-node="logo"
+                src={logoSrc}
+                alt={`${ad.companyName} logo`}
+                referrerPolicy="no-referrer"
+                onLoad={(e) => setLogoAspect(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
+                style={{
+                  borderColor: spec.accentColor,
+                  willChange: 'transform, opacity',
+                  // Square logos get a taller plate; wide wordmarks keep the 25vh plate.
+                  '--logo-aspect': logoAspect,
+                  '--logo-h': 'min(34vh, max(25vh, calc(36rem / var(--logo-aspect))))',
+                } as React.CSSProperties}
+                className="h-24 sm:h-36 xl:h-[var(--logo-h)] w-auto max-w-[min(26rem,100%)] xl:w-[min(36rem,44vw,calc(var(--logo-h)*var(--logo-aspect)))] xl:max-w-[min(36rem,44vw)] rounded-xl object-contain border-2 shadow-lg bg-white p-1.5 pointer-events-none"
               />
-              <span>{ad.companyName} · AI • LIVE</span>
-            </span>
+
+              {/* NODE 6: Promo badge / pill */}
+              <span
+                ref={(el) => registerNodeRef('badge', el)}
+                data-node="badge"
+                style={{
+                  backgroundColor: spec.badgeBg,
+                  color: spec.badgeText,
+                  borderColor: spec.badgeBorder,
+                  willChange: 'transform, opacity',
+                }}
+                className="inline-flex items-center gap-2 px-3 py-1 rounded-md border-2 font-mono text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.12em] shadow-sm pointer-events-none"
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full bg-current opacity-85"
+                />
+                <span>{ad.companyName} · AI • LIVE</span>
+              </span>
+            </div>
+
+            {ad.rateCentsPerMin !== undefined && (
+              <span
+                style={{ color: spec.copyColor }}
+                className="hidden sm:inline-block font-marker text-sm -rotate-2 opacity-70 pointer-events-none"
+              >
+                ${(ad.rateCentsPerMin / 100).toFixed(3)}/MIN WALL LEASE
+              </span>
+            )}
           </div>
 
-          {ad.rateCentsPerMin !== undefined && (
-            <span
-              style={{ color: spec.copyColor }}
-              className="hidden sm:inline-block font-mono text-xs font-bold tabular-nums opacity-75 pointer-events-none"
+          {/* CENTER TYPOGRAPHY: Main Headline & Subcopy */}
+          <div className="relative z-[22] min-w-0 space-y-2.5 max-w-3xl">
+            {/* NODE 7: Main Headline */}
+            <h1
+              ref={(el) => registerNodeRef('headline', el)}
+              data-node="headline"
+              style={{
+                color: spec.headlineColor,
+                willChange: 'transform, opacity',
+              }}
+              className={`font-stencil uppercase tracking-tight leading-[0.95] text-3xl sm:text-5xl md:text-[clamp(2.75rem,6vh,4rem)] text-balance pointer-events-none ${
+                spec.isAngled ? '-skew-x-3' : ''
+              }`}
             >
-              ${(ad.rateCentsPerMin / 100).toFixed(3)}/MIN WALL LEASE
-            </span>
-          )}
-        </div>
+              {ad.headline}
+            </h1>
 
-        {/* CENTER TYPOGRAPHY: Main Headline & Subcopy */}
-        <div className="relative z-[3] my-4 sm:my-5 space-y-2.5 max-w-3xl">
-          {/* NODE 7: Main Headline */}
-          <h1
-            ref={(el) => registerNodeRef('headline', el)}
-            data-node="headline"
-            style={{
-              color: spec.headlineColor,
-              willChange: 'transform, opacity',
-            }}
-            className={`font-display font-black uppercase tracking-tight leading-[0.95] text-3xl sm:text-5xl md:text-[54px] text-balance pointer-events-none ${
-              spec.isAngled ? '-skew-x-3' : ''
-            }`}
-          >
-            {ad.headline}
-          </h1>
-
-          {/* NODE 8: Tagline / Subcopy */}
-          <p
-            ref={(el) => registerNodeRef('copy', el)}
-            data-node="copy"
-            style={{
-              color: spec.copyColor,
-              willChange: 'transform, opacity',
-            }}
-            className="font-ui text-sm sm:text-base font-medium leading-snug max-w-2xl pointer-events-none"
-          >
-            {ad.copy}
-          </p>
-        </div>
-
-        {/* FOOTER CTA ROW */}
-        <div className="relative z-[3] flex items-center justify-between gap-3">
-          {/* NODE 9: Call-to-action button / URL */}
-          <a
-            ref={(el) => registerNodeRef('cta', el)}
-            data-node="cta"
-            href={normalizedUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              if (!interactive) e.preventDefault();
-            }}
-            style={{
-              backgroundColor: spec.ctaBg,
-              color: spec.ctaText,
-              willChange: 'transform, opacity',
-            }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs sm:text-sm font-extrabold tracking-tight shadow-md transition-transform hover:scale-[1.03] ${
-              interactive ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
-            }`}
-          >
-            <span>{displayUrl}</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-
-          {ad.displacedByCompany && (
-            <span
-              style={{ color: spec.copyColor }}
-              className="font-mono text-[11px] uppercase tracking-wider opacity-70 pointer-events-none"
+            {/* NODE 8: Tagline / Subcopy */}
+            <p
+              ref={(el) => registerNodeRef('copy', el)}
+              data-node="copy"
+              style={{
+                color: spec.copyColor,
+                willChange: 'transform, opacity',
+              }}
+              className="font-ui text-base sm:text-lg font-medium leading-snug max-w-2xl pointer-events-none"
             >
-              CLAIMING #1 SPOT
-            </span>
-          )}
+              {ad.copy}
+            </p>
+
+            {/* FOOTER CTA ROW: sits under the copy */}
+            <div className="relative z-[22] flex flex-wrap items-center gap-3 pt-1">
+              {/* NODE 9: Call-to-action button / URL */}
+              <a
+                ref={(el) => registerNodeRef('cta', el)}
+                data-node="cta"
+                href={normalizedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (!interactive) e.preventDefault();
+                }}
+                style={{
+                  backgroundColor: spec.ctaBg,
+                  color: spec.ctaText,
+                  willChange: 'transform, opacity',
+                }}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs sm:text-sm font-extrabold tracking-tight shadow-md transition-transform hover:scale-[1.03] ${
+                  interactive ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
+                }`}
+              >
+                <span>{displayUrl}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+
+              {ad.displacedByCompany && (
+                <span
+                  style={{ color: spec.copyColor }}
+                  className="font-mono text-[11px] uppercase tracking-wider opacity-70 pointer-events-none"
+                >
+                  CLAIMING #1 SPOT
+                </span>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>

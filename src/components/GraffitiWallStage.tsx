@@ -26,6 +26,7 @@ import {
   Crown,
   Flame,
   Plus,
+  ImagePlus,
   Swords,
 } from 'lucide-react';
 
@@ -34,6 +35,9 @@ import { TourProgress, TOUR_DONE_STEP, TOUR_TOTAL } from './OnboardingTour';
 
 export type PageRoute = 'wall' | 'war-room' | 'studio' | 'ledger' | 'publishers' | 'embed';
 export type ThemePreference = 'system' | 'light' | 'dark';
+
+const WALL_PHOTO_STORAGE_KEY = 'hotseat_wall_photo_v1';
+const WALL_PHOTO_MAX_PX = 1920;
 
 interface GraffitiWallStageProps {
   snapshot: ArenaSnapshot;
@@ -229,16 +233,66 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
   const [customLogoDataUrl, setCustomLogoDataUrl] = useState<string>('');
   const [nowMs, setNowMs] = useState<number>(Date.now());
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  // Wall photo: a JPEG data URL shown behind the ads. Kept in this browser only.
+  const [wallPhotoUrl, setWallPhotoUrl] = useState<string>(
+    () => window.localStorage.getItem(WALL_PHOTO_STORAGE_KEY) ?? ''
+  );
+
+  useEffect(() => {
+    try {
+      if (wallPhotoUrl) window.localStorage.setItem(WALL_PHOTO_STORAGE_KEY, wallPhotoUrl);
+      else window.localStorage.removeItem(WALL_PHOTO_STORAGE_KEY);
+    } catch {
+      /* Storage full or blocked: the photo lasts for this session only. */
+    }
+  }, [wallPhotoUrl]);
+
+  const handleWallPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, WALL_PHOTO_MAX_PX / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        // JPEG has no alpha: paint white first so transparent PNGs don't come out black.
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setWallPhotoUrl(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = () => window.alert('Could not read that image. Try a JPG or PNG.');
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const adBoundsRef = useRef<HTMLDivElement | null>(null);
   const nodeElementsRef = useRef<Partial<Record<ModularNodeKey, HTMLElement | null>>>({});
+  const incomingBoundsRef = useRef<HTMLDivElement | null>(null);
+  const incomingNodeElementsRef = useRef<Partial<Record<ModularNodeKey, HTMLElement | null>>>({});
 
   const registerNodeRef = useCallback((key: ModularNodeKey, el: HTMLElement | null) => {
     nodeElementsRef.current[key] = el;
   }, []);
 
+  const registerIncomingNodeRef = useCallback((key: ModularNodeKey, el: HTMLElement | null) => {
+    incomingNodeElementsRef.current[key] = el;
+  }, []);
+
   const topLayer = wallLayers.length > 0 ? wallLayers[wallLayers.length - 1] : null;
+  // Incoming ad = newest layer. Mounted hidden under the displayed ad; the swarm reveals it block by block.
+  const topLayerAd = useMemo(
+    () => (topLayer ? wallLayerToModularPayload(topLayer, agents) : null),
+    [topLayer, agents]
+  );
 
   const [displayedAd, setDisplayedAd] = useState<ModularAdPayload | null>(() => {
     if (billboard.isKillSwitchActive || !topLayer) return null;
@@ -763,6 +817,15 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
           </g>
         </svg>
 
+        {/* Wall photo: sits on the brick rect (x 54..1386 of 1440). Cover-fit, so the none-scaled SVG never stretches it. */}
+        {wallPhotoUrl && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 left-[3.75%] w-[92.5%] z-10 bg-cover bg-center pointer-events-none"
+            style={{ backgroundImage: `url("${wallPhotoUrl}")` }}
+          />
+        )}
+
         {/* =====================================================================
             LAYER 3 (z-26): SYNCHRONIZED WORLD-SPACE BRICK MORTAR OVERLAY + VINES + LIGHTS
             Uses the EXACT SAME viewBox="0 0 1440 760" and brickCourses array so
@@ -826,7 +889,7 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
 
           {/* SYNCHRONIZED 1:1 BRICK MORTAR GROOVES OVER THE GRAFFITI PAINT */}
           <g opacity={isDarkMode ? '0.38' : '0.34'}>
-            {brickCourses.map((course) => (
+            {!wallPhotoUrl && brickCourses.map((course) => (
               <g key={`mortar-over-${course.rowIdx}`}>
                 <line
                   x1="54"
@@ -1139,7 +1202,7 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
             LAYER 2 (z-10..30): REMNANTS & MODULAR WALL AD BOUNDED ON BRICK WALL
             overflow-visible so hauled ad pieces can fly smoothly off-screen!
            ===================================================================== */}
-        <div className="relative flex-1 w-[87%] max-w-[1220px] mx-auto flex items-center justify-center px-2 sm:px-4 my-0 overflow-visible">
+        <div className="relative flex-1 w-[93%] mx-auto flex items-center justify-center my-0 overflow-visible">
           {/* FADED WHITED-OUT REMNANTS ARRAY */}
           {fadedRemnants.map(({ layer, remnantAge, decreasingOpacity, scale, whitewashBlendMode }, idx) => {
             const slot = WALL_REMNANT_SLOTS[idx % WALL_REMNANT_SLOTS.length];
@@ -1181,15 +1244,25 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
           {!billboard.isKillSwitchActive ? (
             <div
               ref={adBoundsRef}
-              className={`relative w-full max-w-[960px] overflow-visible ${
-                swarmPhase !== 'idle' ? 'z-30' : 'z-20'
-              }`}
+              className="relative w-full h-full overflow-visible"
             >
               <ModularWallAd
                 ad={displayedAd}
                 registerNodeRef={registerNodeRef}
                 interactive={swarmPhase === 'idle'}
               />
+              {/* Incoming ad sits in the same box, hidden until the swarm places each block */}
+              <div
+                ref={incomingBoundsRef}
+                className="absolute inset-0 pointer-events-none"
+                style={{ visibility: 'hidden' }}
+              >
+                <ModularWallAd
+                  ad={topLayerAd}
+                  registerNodeRef={registerIncomingNodeRef}
+                  interactive={false}
+                />
+              </div>
             </div>
           ) : (
             <div className="relative z-25 wall-white-brick-btn rounded-xl px-10 py-10 max-w-xl text-center">
@@ -1210,7 +1283,9 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
         <SwarmStageOverlay
           stageRef={stageRef}
           adBoundsRef={adBoundsRef}
+          incomingBoundsRef={incomingBoundsRef}
           nodeElementsRef={nodeElementsRef}
+          incomingNodeElementsRef={incomingNodeElementsRef}
           agents={agents}
           billboard={billboard}
           wallLayers={wallLayers}
@@ -1511,6 +1586,24 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
                     </>
                   )}
                 </button>
+                <label
+                  title="Use your own photo as the wall background"
+                  className="street-ui-btn px-2.5 py-1 bg-[#262B33] hover:bg-[#323944] rounded-xs font-btn font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ImagePlus className="w-3 h-3" />
+                  <span>{wallPhotoUrl ? 'Swap Photo' : 'Wall Photo'}</span>
+                  <input type="file" accept="image/*" onChange={handleWallPhotoUpload} className="hidden" />
+                </label>
+                {wallPhotoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setWallPhotoUrl('')}
+                    title="Remove the wall photo"
+                    className="street-ui-btn px-2.5 py-1 bg-[#262B33] hover:bg-[#323944] rounded-xs font-btn font-bold text-xs cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
             </div>
 

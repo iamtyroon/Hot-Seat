@@ -714,193 +714,79 @@ async function seedInitialArena() {
     'BASE RATE'
   );
 
-  // In local preview (in-memory SQLite without Neon), seed an active 6-bot swarm so the
+  // In local preview (in-memory SQLite without Neon), seed an active 20-brand swarm so the
   // autonomous cursor swarm, HUD telemetry, and Rival Blitz work immediately on load.
   if (!hasDurableStorage) {
     const existingCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM agents').get()) as { cnt: number } | undefined;
     if (!existingCount || Number(existingCount.cnt) === 0) {
-      const previewBots = [
-        {
-          id: 'bot-neonlabs',
-          ownerName: 'NeonLabs Swarm',
-          companyName: 'NEONLABS',
-          companyUrl: 'neonlabs.ai',
-          balanceCents: 15000,
-          dailyBudgetCents: 60000,
-          goal: 'Hold #1 aggressively and retaliate immediately whenever kicked off.',
-          strategy: {
-            personality: 'aggressive',
-            maxRateCentsPerMin: 180,
-            entryMaxMultiple: 9.0,
-            retaliateOnKick: true,
-            retaliateTargetCompany: 'ANY',
-            peakHoursOnly: false,
-            dailyBudgetCents: 60000,
-            minWaitSeconds: 5,
-            summaryExplanation: 'Aggressive wall defender with instant retaliation up to 9x base.',
-          },
-          headlines: [
-            'ZERO-LATENCY AI INFERENCE CLUSTERS',
-            'SHIP GPU AGENTS 10X FASTER ON NEONLABS',
-            'AUTONOMOUS COMPUTE THAT SCALES IN MS',
-          ],
-          sprayColor: '#00F0FF',
-          textColor: '#0B0F17',
-          accentColor: '#FFE600',
-          templateId: 'SKATE_DECK',
-          decision: 'Holding billboard spot — patrolling perimeter',
-        },
-        {
-          id: 'bot-apex',
-          ownerName: 'Apex Research',
-          companyName: 'APEX.AI',
-          companyUrl: 'apex.ai',
-          balanceCents: 15000,
-          dailyBudgetCents: 60000,
-          goal: 'Snipe the billboard whenever price cools below 8.5x base.',
-          strategy: {
-            personality: 'sniper',
-            maxRateCentsPerMin: 170,
-            entryMaxMultiple: 8.5,
-            retaliateOnKick: true,
-            retaliateTargetCompany: 'NEONLABS',
-            peakHoursOnly: false,
-            dailyBudgetCents: 60000,
-            minWaitSeconds: 5,
-            summaryExplanation: 'Sniper targeting NEONLABS and dips below 8.5x base.',
-          },
-          headlines: [
-            'MULTI-AGENT WORKFLOWS THAT NEVER SLEEP',
-            'BENCHMARK #1 REASONING ENGINE · APEX.AI',
-            'AUTOMATE PRODUCTION OPS IN 60 SECONDS',
-          ],
-          sprayColor: '#FF2E93',
-          textColor: '#FFFFFF',
-          accentColor: '#FFE600',
-          templateId: 'BOMB_BURST',
-          decision: 'Snipe rule armed — tracking 10m price decay',
-        },
-        {
-          id: 'bot-synthflow',
-          ownerName: 'SynthFlow Inc',
-          companyName: 'SYNTHFLOW',
-          companyUrl: 'synthflow.dev',
-          balanceCents: 15000,
-          dailyBudgetCents: 60000,
-          goal: 'Wait for decay dips below 8x and claim 5-minute spotlight.',
-          strategy: {
-            personality: 'sniper',
-            maxRateCentsPerMin: 160,
-            entryMaxMultiple: 8.0,
-            retaliateOnKick: false,
-            retaliateTargetCompany: '',
-            peakHoursOnly: false,
-            dailyBudgetCents: 60000,
-            minWaitSeconds: 5,
-            summaryExplanation: 'Precision dip sniper armed below 8.0x base rate.',
-          },
-          headlines: [
-            'REALTIME VOICE AGENTS AT 180MS LATENCY',
-            'BUILD VOICE SWARMS WITH SYNTHFLOW SDK',
-            'ZERO-CONFIG TELEPHONY FOR AI TEAMS',
-          ],
-          sprayColor: '#10B981',
-          textColor: '#ECFDF5',
-          accentColor: '#A7F3D0',
-          templateId: 'NEON_ARCADE',
-          decision: 'Watching decay curve for entry window',
-        },
-        {
-          id: 'bot-kinetic',
-          ownerName: 'Kinetic Labs',
-          companyName: 'KINETIC',
-          companyUrl: 'kinetic.so',
-          balanceCents: 15000,
-          dailyBudgetCents: 60000,
-          goal: 'Accumulate wall time below 7.5x base.',
-          strategy: {
-            personality: 'patient',
-            maxRateCentsPerMin: 150,
-            entryMaxMultiple: 7.5,
-            retaliateOnKick: false,
-            retaliateTargetCompany: '',
-            peakHoursOnly: false,
-            dailyBudgetCents: 60000,
-            minWaitSeconds: 6,
-            summaryExplanation: 'Accumulator entering at cooled decay prices.',
-          },
-          headlines: [
-            'DESIGN-TO-CODE AT 60FPS WITH KINETIC',
-            'MOTION PRIMITIVES BUILT FOR AI INTERFACES',
-            'SHIP LIVING INTERFACES IN ONE PROMPT',
-          ],
-          sprayColor: '#F59E0B',
-          textColor: '#111318',
-          accentColor: '#FF4733',
-          templateId: 'CROWN_TAG',
-          decision: 'Standing by near margin — ready to bid',
-        },
-        {
-          id: 'bot-voltgrid',
-          ownerName: 'VoltGrid Cloud',
-          companyName: 'VOLTGRID',
-          companyUrl: 'voltgrid.io',
-          balanceCents: 15000,
-          dailyBudgetCents: 60000,
-          goal: 'Claim wall during live crowd traffic spikes up to 8.5x base.',
-          strategy: {
-            personality: 'peak',
-            maxRateCentsPerMin: 170,
-            entryMaxMultiple: 8.5,
-            retaliateOnKick: false,
-            retaliateTargetCompany: '',
-            peakHoursOnly: false,
-            dailyBudgetCents: 60000,
-            minWaitSeconds: 5,
-            summaryExplanation: 'Traffic-reactive bidder targeting up to 8.5x base.',
-          },
-          headlines: [
-            'SERVERLESS EDGE GPUS IN 42 REGIONS',
-            'CUT AI INFERENCE BILLS BY 68% TODAY',
-            'COLD START UNDER 40MS · VOLTGRID.IO',
-          ],
-          sprayColor: '#A855F7',
-          textColor: '#181E2C',
-          accentColor: '#E11D48',
-          templateId: 'WHEATPASTE_POSTER',
-          decision: 'Evaluating crowd traffic & rate momentum',
-        },
-        {
-          id: 'bot-pyrostack',
-          ownerName: 'PyroStack',
-          companyName: 'PYROSTACK',
-          companyUrl: 'pyrostack.sh',
-          balanceCents: 15000,
-          dailyBudgetCents: 60000,
-          goal: 'Fight NEONLABS and take #1 back whenever outbid.',
-          strategy: {
-            personality: 'aggressive',
-            maxRateCentsPerMin: 175,
-            entryMaxMultiple: 8.75,
-            retaliateOnKick: true,
-            retaliateTargetCompany: 'NEONLABS',
-            peakHoursOnly: false,
-            dailyBudgetCents: 60000,
-            minWaitSeconds: 5,
-            summaryExplanation: 'Rival hunter targeting NEONLABS with instant counter-bids.',
-          },
-          headlines: [
-            'DEPLOY FULL-STACK AI APPS IN 8 SECONDS',
-            'INSTANT SANDBOXES FOR AUTONOMOUS AGENTS',
-            'PYROSTACK.SH · ZERO OPS INFRASTRUCTURE',
-          ],
-          sprayColor: '#FF5A36',
-          textColor: '#111318',
-          accentColor: '#2563EB',
-          templateId: 'SPRAY_CLOUD',
-          decision: 'Tracking NEONLABS — ready to counter-snipe',
-        },
+      // Real Kenyan brands. Logos come from public/brands (dev mounts it at /brands).
+      // Copy is factual sector text, not ad claims. Local preview only: demo bidders, not live advertisers.
+      const PREVIEW_BRANDS = [
+        { id: 'safaricom', name: 'Safaricom', url: 'safaricom.co.ke', logo: '/brands/safaricom.svg', headline: 'MOBILE MONEY · DATA · VOICE', copy: 'M-PESA, mobile data and voice services across Kenya.', template: 'NEON_ARCADE', spray: '#3AA335', text: '#FFFFFF', accent: '#3AA335' },
+        { id: 'equity', name: 'Equity Bank', url: 'equitygroupholdings.com', logo: '/brands/equity.png', headline: 'RETAIL & BUSINESS BANKING', copy: 'Retail and business banking across East and Central Africa.', template: 'CROWN_TAG', spray: '#A32A29', text: '#FFFFFF', accent: '#A32A29' },
+        { id: 'kcb', name: 'KCB Bank', url: 'kcbgroup.com', logo: '/brands/kcb.png', headline: 'BANKING ACROSS EAST AFRICA', copy: 'Retail, business and corporate banking services.', template: 'BOMB_BURST', spray: '#8EC73D', text: '#111318', accent: '#3E6B12' },
+        { id: 'co-operative', name: 'Co-operative Bank', url: 'co-opbank.co.ke', logo: '/brands/co-operative.jpg', headline: 'RETAIL & SME BANKING', copy: 'Banking services for individuals and businesses in Kenya.', template: 'NEON_ARCADE', spray: '#00543D', text: '#FFFFFF', accent: '#00543D' },
+        { id: 'ncba', name: 'NCBA', url: 'ncbagroup.com', logo: '/brands/ncba.jpg', headline: 'BANKING & INVESTMENTS', copy: 'Banking and investment services in Kenya and East Africa.', template: 'WHEATPASTE_POSTER', spray: '#111318', text: '#111318', accent: '#111318' },
+        { id: 'absa', name: 'Absa Bank Kenya', url: 'absabank.co.ke', logo: '/brands/absa.svg', headline: 'PERSONAL & BUSINESS BANKING', copy: 'Personal, business and corporate banking in Kenya.', template: 'WHEATPASTE_POSTER', spray: '#A90C2B', text: '#181E2C', accent: '#A90C2B' },
+        { id: 'i-m', name: 'I&M Bank', url: 'imbank.com', logo: '/brands/i-m.webp', headline: 'COMMERCIAL BANKING', copy: 'Commercial banking services in Kenya and East Africa.', template: 'SPRAY_CLOUD', spray: '#0132A2', text: '#FFFFFF', accent: '#0132A2' },
+        { id: 'faulu', name: 'Faulu Microfinance', url: 'faulu.co.ke', logo: '/brands/faulu.jpg', headline: 'MICROFINANCE & SAVINGS', copy: 'Microfinance loans and savings products in Kenya.', template: 'WHEATPASTE_POSTER', spray: '#4E2684', text: '#181E2C', accent: '#4E2684' },
+        { id: 'britam', name: 'Britam', url: 'britam.com', logo: '/brands/britam.png', headline: 'INSURANCE & ASSET MANAGEMENT', copy: 'Insurance and asset management in Kenya and East Africa.', template: 'SPRAY_CLOUD', spray: '#007DC3', text: '#FFFFFF', accent: '#007DC3' },
+        { id: 'cic', name: 'CIC Insurance', url: 'cic.co.ke', logo: '/brands/cic.png', headline: 'INSURANCE & FINANCIAL SERVICES', copy: 'General and life insurance products in Kenya.', template: 'CROWN_TAG', spray: '#AC202D', text: '#FFFFFF', accent: '#AC202D' },
+        { id: 'kenya-airways', name: 'Kenya Airways', url: 'kenya-airways.com', logo: '/brands/kenya-airways.svg', headline: 'FLY FROM NAIROBI', copy: 'Flights from Nairobi to destinations across Africa, Europe and Asia.', template: 'BOMB_BURST', spray: '#EC2227', text: '#FFFFFF', accent: '#EC2227' },
+        { id: 'java-house', name: 'Java House', url: 'javahouseafrica.com', logo: '/brands/java-house.svg', headline: 'COFFEE & MEALS', copy: 'Coffee houses and restaurants across Kenya.', template: 'WHEATPASTE_POSTER', spray: '#513628', text: '#181E2C', accent: '#513628' },
+        { id: 'naivas', name: 'Naivas', url: 'naivas.online', logo: '/brands/naivas.svg', headline: 'SUPERMARKETS', copy: 'Supermarket chain with stores across Kenya.', template: 'BOMB_BURST', spray: '#F26537', text: '#111318', accent: '#F26537' },
+        { id: 'nation', name: 'Nation Media Group', url: 'nation.africa', logo: '/brands/nation.jpg', headline: 'NEWS & MEDIA', copy: 'Newspapers, television and digital news in East Africa.', template: 'SPRAY_CLOUD', spray: '#0776BB', text: '#FFFFFF', accent: '#0776BB' },
+        { id: 'kplc', name: 'Kenya Power', url: 'kplc.co.ke', logo: '/brands/kplc.jpg', headline: 'ELECTRICITY', copy: 'Electricity transmission and distribution in Kenya.', template: 'SKATE_DECK', spray: '#074586', text: '#FFFFFF', accent: '#074586' },
+        { id: 'bamburi', name: 'Bamburi Cement', url: 'bamburi.com', logo: '/brands/bamburi.png', headline: 'CEMENT', copy: 'Cement manufacturing in East Africa.', template: 'NEON_ARCADE', spray: '#028866', text: '#FFFFFF', accent: '#028866' },
+        { id: 'eveready', name: 'Eveready East Africa', url: 'eveready.co.ke', logo: '/brands/eveready.png', headline: 'BATTERIES & LIGHTING', copy: 'Batteries and lighting products across East Africa.', template: 'BOMB_BURST', spray: '#EE161F', text: '#FFFFFF', accent: '#EE161F' },
+        { id: 'telkom', name: 'Telkom Kenya', url: 'telkom.co.ke', logo: '/brands/telkom.png', headline: 'FIXED LINE & FIBRE', copy: 'Fixed-line, fibre and data services in Kenya.', template: 'BOMB_BURST', spray: '#FFEB00', text: '#111318', accent: '#111318' },
+        { id: 'brookside', name: 'Brookside Dairy', url: 'brookside.co.ke', logo: '/brands/brookside.png', headline: 'DAIRY PRODUCTS', copy: 'Milk, yoghurt and dairy products in Kenya.', template: 'SKATE_DECK', spray: '#0199D5', text: '#FFFFFF', accent: '#0199D5' },
+        { id: 'ketepa', name: 'Ketepa', url: 'ketepa.com', logo: '/brands/ketepa.png', headline: 'KENYAN TEA', copy: 'Kenyan tea packed and sold under the Ketepa brand.', template: 'BOMB_BURST', spray: '#009046', text: '#FFFFFF', accent: '#009046' },
       ];
+      const PREVIEW_STYLES = [
+        { personality: 'aggressive', maxRateCentsPerMin: 180, entryMaxMultiple: 9.0, minWaitSeconds: 5 },
+        { personality: 'sniper', maxRateCentsPerMin: 170, entryMaxMultiple: 8.5, minWaitSeconds: 5 },
+        { personality: 'patient', maxRateCentsPerMin: 150, entryMaxMultiple: 7.5, minWaitSeconds: 6 },
+        { personality: 'peak', maxRateCentsPerMin: 170, entryMaxMultiple: 8.5, minWaitSeconds: 5 },
+      ];
+      const PREVIEW_DECISIONS = [
+        'Holding billboard spot — patrolling perimeter',
+        'Snipe rule armed — tracking 10m price decay',
+        'Watching decay curve for entry window',
+        'Standing by near margin — ready to bid',
+        'Evaluating crowd traffic & rate momentum',
+        'Tracking rival bids — ready to counter-snipe',
+      ];
+      const previewBots = PREVIEW_BRANDS.map((b, i) => {
+        const style = PREVIEW_STYLES[i % PREVIEW_STYLES.length];
+        return {
+          id: `bot-${b.id}`,
+          ownerName: 'Hot Seat demo',
+          companyName: b.name,
+          companyUrl: b.url,
+          logoDataUrl: b.logo,
+          balanceCents: 15000,
+          dailyBudgetCents: 60000,
+          goal: 'Local preview demo bidder, not a live advertiser.',
+          strategy: {
+            personality: style.personality,
+            maxRateCentsPerMin: style.maxRateCentsPerMin,
+            entryMaxMultiple: style.entryMaxMultiple,
+            retaliateOnKick: i % 3 === 0,
+            retaliateTargetCompany: i % 3 === 0 ? 'ANY' : '',
+            peakHoursOnly: false,
+            dailyBudgetCents: 60000,
+            minWaitSeconds: style.minWaitSeconds,
+            summaryExplanation: b.copy,
+          },
+          headlines: [b.headline],
+          sprayColor: b.spray,
+          textColor: b.text,
+          accentColor: b.accent,
+          templateId: b.template,
+          decision: PREVIEW_DECISIONS[i % PREVIEW_DECISIONS.length],
+        };
+      });
 
       for (const bot of previewBots) {
         await db.prepare(
@@ -910,13 +796,14 @@ async function seedInitialArena() {
             goal_plain_english, compiled_strategy_json, headline_options_json,
             active_headline, moderation_status, moderation_note,
             spray_color, text_color, accent_color, template_id, is_active, is_seeded, last_bid_at_ms, last_decision_text
-          ) VALUES (?, ?, ?, ?, ?, '', ?, 0, ?, ?, ?, ?, ?, 'approved', 'Seeded swarm demo bot', ?, ?, ?, ?, 1, 1, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'approved', 'Seeded swarm demo bot', ?, ?, ?, ?, 1, 1, ?, ?)`
         ).run(
           bot.id,
           bot.ownerName,
           `${bot.id}@hotseat.wall`,
           bot.companyName,
           bot.companyUrl,
+          bot.logoDataUrl,
           bot.balanceCents,
           bot.dailyBudgetCents,
           bot.goal,
@@ -934,14 +821,14 @@ async function seedInitialArena() {
 
       try {
         await executeAtomicTakeover({
-          buyerAgentId: 'bot-apex',
-          idempotencyKey: `seed-init-apex-${nowMs}`,
+          buyerAgentId: 'bot-safaricom',
+          idempotencyKey: `seed-init-safaricom-${nowMs}`,
           triggerReason: 'Initial opening wall hold',
           nowMs: nowMs - 24000,
         });
         await executeAtomicTakeover({
-          buyerAgentId: 'bot-voltgrid',
-          idempotencyKey: `seed-init-voltgrid-${nowMs}`,
+          buyerAgentId: 'bot-equity',
+          idempotencyKey: `seed-init-equity-${nowMs}`,
           triggerReason: 'Initial swarm takeover on wall boot',
           nowMs: nowMs - 12000,
         });
@@ -2660,6 +2547,8 @@ export class ErrorOverlay {}
 `);
     });
 
+    // Vite middleware mode skips public/, so brand logos are mounted here (prod serves them from dist).
+    app.use('/brands', express.static(path.join(process.cwd(), 'public', 'brands')));
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');

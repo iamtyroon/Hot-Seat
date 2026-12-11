@@ -128,7 +128,7 @@ export const TinySidewalkCrowd: React.FC<TinySidewalkCrowdProps> = ({
   return (
     <div
       className={`relative w-full h-[88px] sm:h-[96px] select-none pointer-events-none overflow-x-clip overflow-y-visible ${
-        highlightVendorForTour ? 'z-50' : 'z-10'
+        highlightVendorForTour ? 'z-50' : 'z-30'
       }`}
     >
       {/* 2.5D Perspective Concrete Sidewalk & Curb */}
