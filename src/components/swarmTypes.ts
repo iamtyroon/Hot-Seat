@@ -39,18 +39,6 @@ export const MODULAR_NODE_KEYS: ModularNodeKey[] = [
   'cta',
 ];
 
-export const MODULAR_NODE_LABELS: Record<ModularNodeKey, { tag: string; desc: string }> = {
-  panel: { tag: '<div>', desc: 'backdrop panel' },
-  'accent-tl': { tag: '<span>', desc: 'corner frame' },
-  'accent-br': { tag: '<span>', desc: 'accent tag' },
-  'highlight-bar': { tag: '<span>', desc: 'stripe bar' },
-  logo: { tag: '<img>', desc: 'brand logo' },
-  badge: { tag: '<span>', desc: 'promo pill' },
-  headline: { tag: '<h1>', desc: 'headline' },
-  copy: { tag: '<p>', desc: 'subcopy' },
-  cta: { tag: '<a>', desc: 'CTA link' },
-};
-
 export interface ModularAdPayload {
   id: string;
   agentId: string;
@@ -66,42 +54,6 @@ export interface ModularAdPayload {
   personality?: string;
   rateCentsPerMin?: number;
   displacedByCompany?: string | null;
-}
-
-export interface SwarmLogLine {
-  id: string;
-  timestampMs: number;
-  botName: string;
-  color: string;
-  text: string;
-  kind: 'rule' | 'haul' | 'clear' | 'rebuild' | 'refund' | 'info' | 'preempt';
-}
-
-export interface CursorRenderState {
-  id: string;
-  botId: string;
-  botName: string;
-  color: string;
-  x: number;
-  y: number;
-  verb: string;
-  isWorker: boolean;
-  isHolding: boolean;
-  flashOutline: boolean;
-  opacity: number;
-  scale: number;
-  trail: Array<{ x: number; y: number; t: number }>;
-  isHaulingTrail: boolean;
-}
-
-export interface SpeechBubbleState {
-  id: string;
-  botName: string;
-  color: string;
-  text: string;
-  x: number;
-  y: number;
-  opacity: number;
 }
 
 /**

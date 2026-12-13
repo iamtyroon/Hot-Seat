@@ -231,7 +231,6 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
   const [inspectedLayer, setInspectedLayer] = useState<WallLayer | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<AdTemplateId>('BOMB_BURST');
   const [customLogoDataUrl, setCustomLogoDataUrl] = useState<string>('');
-  const [nowMs, setNowMs] = useState<number>(Date.now());
   const [busyAction, setBusyAction] = useState<string | null>(null);
   // Wall photo: a JPEG data URL shown behind the ads. Kept in this browser only.
   const [wallPhotoUrl, setWallPhotoUrl] = useState<string>(
@@ -301,9 +300,6 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
   const [swarmPhase, setSwarmPhase] = useState<SwarmTakeoverPhase>('idle');
   const [swarmWinnerName, setSwarmWinnerName] = useState<string | null>(null);
 
-  const noopEmitLog = useCallback(() => {}, []);
-  const noopVerbSnapshot = useCallback(() => {}, []);
-
   const handlePhaseChange = useCallback(
     (phase: SwarmTakeoverPhase, winnerName: string | null) => {
       setSwarmPhase(phase);
@@ -311,11 +307,6 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
     },
     []
   );
-
-  useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 250);
-    return () => clearInterval(id);
-  }, []);
 
   // Deterministic 22 courses of staggered cartoon bricks shared between the base wall AND the over-paint mortar overlay!
   const brickCourses = useMemo(() => {
@@ -425,18 +416,13 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
     });
   }, [whitedOutArchive, isDarkMode, swarmPhase]);
 
-  const remainingMs = Math.max(0, billboard.expiresAtMs - nowMs);
+  // Lease bar drains on the compositor (CSS scaleX); a JS clock here re-rendered the whole stage 4x/sec.
   const totalLeaseMs = Math.max(1, billboard.expiresAtMs - billboard.startedAtMs);
-  const leaseProgressPct = billboard.currentHolderAgentId
-    ? Math.min(100, Math.max(0, (remainingMs / totalLeaseMs) * 100))
-    : 0;
-
-  const formatCountdown = (ms: number) => {
-    const totalSec = Math.ceil(ms / 1000);
-    const m = Math.floor(totalSec / 60);
-    const s = totalSec % 60;
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
+  const leaseBarStyle: React.CSSProperties = billboard.currentHolderAgentId
+    ? {
+        animation: `leaseDrain ${totalLeaseMs}ms linear ${billboard.startedAtMs - Date.now()}ms forwards`,
+      }
+    : { transform: 'scaleX(0)' };
 
   const eligibleManualAgents = agents.filter((a) => a.moderationStatus === 'approved');
   const activeSelectedAgent: AgentRecord | undefined =
@@ -482,20 +468,8 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
 
   const FLOODLIGHT_X = [390, 720, 1050];
 
-  return (
-    <div
-      className={`relative w-full h-screen min-h-[680px] flex flex-col justify-between overflow-hidden select-none transition-colors duration-500 ${
-        isDarkMode ? 'bg-[#0D1118]' : 'bg-[#2F3338]'
-      }`}
-    >
-      {/* UPPER 85%: THE 2.5D HAND-CRAFTED CARTOON BRICK WALL + SYNCHRONIZED MORTAR OVERLAY + SIDEWALK */}
-      <div
-        ref={stageRef}
-        className="relative flex-1 w-full flex flex-col justify-between overflow-hidden"
-      >
-        {/* =====================================================================
-            LAYER 1 (z-10): BASE BRICK WALL & LEFT/RIGHT CITY ALLEY ENVIRONMENT
-           ===================================================================== */}
+  // Static scenery: memoized so live snapshots (every ~2.5s) skip re-diffing ~600 SVG nodes.
+  const sceneryBackdropSvg = useMemo(() => (
         <svg
           className="absolute inset-0 w-full h-full pointer-events-none z-10"
           viewBox="0 0 1440 760"
@@ -816,22 +790,8 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
             />
           </g>
         </svg>
-
-        {/* Wall photo: sits on the brick rect (x 54..1386 of 1440). Cover-fit, so the none-scaled SVG never stretches it. */}
-        {wallPhotoUrl && (
-          <div
-            aria-hidden="true"
-            className="absolute inset-y-0 left-[3.75%] w-[92.5%] z-10 bg-cover bg-center pointer-events-none"
-            style={{ backgroundImage: `url("${wallPhotoUrl}")` }}
-          />
-        )}
-
-        {/* =====================================================================
-            LAYER 3 (z-26): SYNCHRONIZED WORLD-SPACE BRICK MORTAR OVERLAY + VINES + LIGHTS
-            Uses the EXACT SAME viewBox="0 0 1440 760" and brickCourses array so
-            every horizontal & vertical brick mortar line passes 100% seamlessly
-            across the graffiti ads with zero seam mismatch!
-           ===================================================================== */}
+  ), [brickCourses, isDarkMode]);
+  const sceneryOverlaySvg = useMemo(() => (
         <svg
           className="absolute inset-0 w-full h-full pointer-events-none z-26"
           viewBox="0 0 1440 760"
@@ -1128,6 +1088,40 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
           </g>
 
         </svg>
+  ), [brickCourses, isDarkMode, lightsOn, wallPhotoUrl]);
+
+  return (
+    <div
+      className={`relative w-full h-screen min-h-[680px] flex flex-col justify-between overflow-hidden select-none transition-colors duration-500 ${
+        isDarkMode ? 'bg-[#0D1118]' : 'bg-[#2F3338]'
+      }`}
+    >
+      {/* UPPER 85%: THE 2.5D HAND-CRAFTED CARTOON BRICK WALL + SYNCHRONIZED MORTAR OVERLAY + SIDEWALK */}
+      <div
+        ref={stageRef}
+        className="relative flex-1 w-full flex flex-col justify-between overflow-hidden"
+      >
+        {/* =====================================================================
+            LAYER 1 (z-10): BASE BRICK WALL & LEFT/RIGHT CITY ALLEY ENVIRONMENT
+           ===================================================================== */}
+        {sceneryBackdropSvg}
+
+        {/* Wall photo: sits on the brick rect (x 54..1386 of 1440). Cover-fit, so the none-scaled SVG never stretches it. */}
+        {wallPhotoUrl && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 left-[3.75%] w-[92.5%] z-10 bg-cover bg-center pointer-events-none"
+            style={{ backgroundImage: `url("${wallPhotoUrl}")` }}
+          />
+        )}
+
+        {/* =====================================================================
+            LAYER 3 (z-26): SYNCHRONIZED WORLD-SPACE BRICK MORTAR OVERLAY + VINES + LIGHTS
+            Uses the EXACT SAME viewBox="0 0 1440 760" and brickCourses array so
+            every horizontal & vertical brick mortar line passes 100% seamlessly
+            across the graffiti ads with zero seam mismatch!
+           ===================================================================== */}
+        {sceneryOverlaySvg}
 
         {/* DIEGETIC SCENE HEADER: Street Signpost (Left), Top Floating Status Pill (Center), Replay Swarm (Right) */}
         {!isEmbedMode && (
@@ -1292,8 +1286,7 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
           displayedAd={displayedAd}
           onDisplayedAdChange={setDisplayedAd}
           onPhaseChange={handlePhaseChange}
-          onEmitLog={noopEmitLog}
-          onVerbSnapshot={noopVerbSnapshot}
+          deferInitialTakeover={!isEmbedMode && onboardingStep === 1}
         />
 
         {/* Inspected Remnant Speech Bubble */}
@@ -1610,8 +1603,9 @@ export const GraffitiWallStage: React.FC<GraffitiWallStageProps> = ({
             {/* Thin Lease Countdown Progress Bar */}
             <div className="w-full h-1 bg-[#0E1014] rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#FFE66D] transition-all duration-300"
-                style={{ width: `${leaseProgressPct}%` }}
+                key={`${billboard.startedAtMs}-${billboard.expiresAtMs}`}
+                className="h-full w-full origin-left bg-[#FFE66D]"
+                style={leaseBarStyle}
               />
             </div>
           </div>

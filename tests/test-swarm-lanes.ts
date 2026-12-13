@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {
   assignTasksToWorkerZones,
-  pairSwapSteps,
-  scheduleSwapLanes,
+  laneDock,
+  scheduleTeardownRebuild,
 } from '../src/components/SwarmStageOverlay';
 
 type Task = Parameters<typeof assignTasksToWorkerZones>[0][number];
@@ -41,57 +41,63 @@ assert.equal(shell.workerIndex, 0);
 assert.deepEqual(shellLanes[0], [left, shell]);
 assert.deepEqual(shellLanes[1], [right]);
 
-// Pairing by template slot: a block only swaps with an incoming block from its own slot (group).
-const swapTask = (cx: number, cy: number, kind: Task['kind'], group: number): Task => ({
-  ...fakeTask(cx, cy),
-  kind,
-  group,
-});
-const headlineOut = swapTask(0, 0, 'teardown', 2);
-const badgeOut = swapTask(300, 0, 'teardown', 1);
-const copyOut = swapTask(200, 0, 'teardown', 3);
-const headlineIn = swapTask(0, 0, 'placement', 2);
-const badgeIn = swapTask(300, 0, 'placement', 1);
-const logoIn = swapTask(20, 40, 'placement', 4);
-const pairs = pairSwapSteps([headlineOut, badgeOut, copyOut], [headlineIn, badgeIn, logoIn]);
-assert.deepEqual(pairs, [
-  { teardown: headlineOut, placement: headlineIn },
-  { teardown: badgeOut, placement: badgeIn },
-  { teardown: null, placement: logoIn },
-  { teardown: copyOut, placement: null },
-]);
-
-// Schedule: a same-slot placement follows its teardown with no hop; a real hop pauses on its block first.
-const [headlineStep, badgeStep, logoStep, copyStep] = pairs;
-scheduleSwapLanes(
-  [
-    [headlineStep, logoStep],
-    [badgeStep, copyStep],
-  ],
-  [{ x: 100, y: 0 }, { x: 100, y: 40 }],
-  2300
+// Two-pass schedule: every block is hauled off before any incoming block is dragged in.
+const swapTask = (cx: number, cy: number, kind: Task['kind']): Task =>
+  ({ ...fakeTask(cx, cy), kind, box: { left: cx - 20, top: cy - 10, width: 40, height: 20 } }) as Task;
+const adBox = { left: 100, top: 100, width: 600, height: 300 };
+const teardowns = [
+  [swapTask(150, 150, 'teardown'), swapTask(160, 300, 'teardown')],
+  [swapTask(400, 150, 'teardown')],
+  [swapTask(650, 200, 'teardown'), swapTask(640, 350, 'teardown')],
+];
+const placements = [
+  [swapTask(150, 160, 'placement')],
+  [swapTask(400, 160, 'placement'), swapTask(420, 320, 'placement')],
+  [swapTask(650, 210, 'placement')],
+];
+const scheduled = scheduleTeardownRebuild(
+  teardowns,
+  placements,
+  [{ x: 400, y: 250 }, { x: 414, y: 250 }, { x: 386, y: 250 }],
+  (task, lane) => laneDock(task, lane, 3, adBox, 1000),
+  4600
 );
-const headlineTeardown = headlineStep.teardown!;
-const headlinePlacement = headlineStep.placement!;
-assert.equal(headlinePlacement.arriveAtMs, headlinePlacement.startAtMs);
-assert.ok(headlineTeardown.startAtMs > headlineTeardown.arriveAtMs);
-assert.ok(
-  headlinePlacement.travelStartAtMs >= headlineTeardown.startAtMs + headlineTeardown.durationMs
-);
-assert.ok(
-  logoStep.placement!.travelStartAtMs >= headlinePlacement.startAtMs + headlinePlacement.durationMs
-);
-const scheduled = pairs
-  .flatMap((step) => [step.teardown, step.placement])
-  .filter((task): task is Task => task !== null);
+const end = (t: Task) => t.startAtMs + t.durationMs;
+const lastTeardownEnd = Math.max(...teardowns.flat().map(end));
+const firstPlacementStart = Math.min(...placements.flat().map((t) => t.travelStartAtMs));
+assert.equal(scheduled.length, 9);
+assert.ok(firstPlacementStart > lastTeardownEnd, 'wall is bare before rebuild starts');
 assert.ok(
   scheduled.every(
-    (task) =>
-      task.durationMs > 0 &&
-      task.travelStartAtMs <= task.arriveAtMs &&
-      task.arriveAtMs <= task.startAtMs
+    (t) => t.durationMs > 0 && t.travelStartAtMs <= t.arriveAtMs && t.arriveAtMs <= t.startAtMs && end(t) <= 4600
   )
 );
-assert.ok(scheduled.every((task) => task.startAtMs + task.durationMs <= 2300));
+// Teardown grabs at the slot and drops at the lane's dock; placement is the reverse.
+for (const t of teardowns[0]) {
+  assert.deepEqual([t.grabX, t.grabY], [t.cx, t.cy]);
+  assert.ok(t.dropX < adBox.left, 'left lane hauls out to the left of the ad');
+}
+assert.ok(teardowns[1][0].dropY < adBox.top, 'middle lane hauls out above the ad');
+assert.ok(teardowns[2][0].dropX > adBox.left + adBox.width, 'right lane hauls out to the right');
+for (const t of placements.flat()) assert.deepEqual([t.dropX, t.dropY], [t.cx, t.cy]);
+// Each carry leg starts where the cursor dropped its previous block.
+const [a, b] = teardowns[0];
+assert.deepEqual([b.fromX, b.fromY], [a.dropX, a.dropY]);
 
-console.log('swarm lane assignment, pairing and schedule: ok');
+// The backdrop panel goes to the lane that frees up first, and still leaves before the rebuild.
+const busy = [swapTask(150, 150, 'teardown'), swapTask(150, 250, 'teardown')];
+const idle = swapTask(650, 150, 'teardown');
+const panel = swapTask(400, 250, 'teardown');
+const incoming = swapTask(400, 250, 'placement');
+scheduleTeardownRebuild(
+  [busy, [], [idle]],
+  [[incoming], [], []],
+  [{ x: 400, y: 250 }, { x: 414, y: 250 }, { x: 386, y: 250 }],
+  (task, lane) => laneDock(task, lane, 3, adBox, 1000),
+  4600,
+  panel
+);
+assert.equal(panel.workerIndex, 1, 'idle middle lane hauls the panel');
+assert.ok(incoming.travelStartAtMs > end(panel));
+
+console.log('swarm lane assignment and teardown/rebuild schedule: ok');

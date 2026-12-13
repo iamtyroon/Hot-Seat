@@ -11,7 +11,6 @@ import {
   MODULAR_NODE_KEYS,
   ModularAdPayload,
   ModularNodeKey,
-  SwarmLogLine,
   SwarmTakeoverPhase,
   assignBotNeonColor,
 } from './swarmTypes';
@@ -48,21 +47,32 @@ interface AdPartElement {
 }
 
 interface AdPartTask extends AdPartElement {
-  // teardown: the block is taken down. placement: the incoming block goes into the same slot.
+  // teardown: grabbed in its slot and hauled off to the lane's dock.
+  // placement: fetched from the lane's dock and dragged into its slot.
   kind: 'teardown' | 'placement';
   cx: number;
   cy: number;
   startAtMs: number;
   durationMs: number;
   workerIndex: number;
-  // Travel leg: the cursor arcs from fromX/fromY through ctrlX/ctrlY onto the slot centre.
+  // Travel leg: the cursor arcs from fromX/fromY through ctrlX/ctrlY onto the grab point.
   fromX: number;
   fromY: number;
   ctrlX: number;
   ctrlY: number;
   travelStartAtMs: number;
-  // The cursor lands at arriveAtMs, hovers, then acts at startAtMs for durationMs.
+  // The cursor lands at arriveAtMs, hovers, then carries the block for durationMs from startAtMs.
   arriveAtMs: number;
+  // Carry leg: grab point -> drop point along a bowed arc. Teardown grabs at the slot,
+  // placement drops at the slot; the other end is the lane's dock off the ad.
+  grabX: number;
+  grabY: number;
+  dropX: number;
+  dropY: number;
+  carryCtrlX: number;
+  carryCtrlY: number;
+  // Size the block shrinks to while it is held by the cursor.
+  carryScale: number;
   // Block rect relative to the stage: the dotted box drawn while the cursor works on it.
   box: { left: number; top: number; width: number; height: number };
 }
@@ -70,15 +80,10 @@ interface AdPartTask extends AdPartElement {
 type InternalTimelinePhase = 'approach' | 'replace' | 'restored';
 
 interface ActiveTakeoverTimeline {
-  id: string;
-  startedAtMs: number;
   phase: InternalTimelinePhase;
   winnerAgentId: string;
   winnerName: string;
   winnerColor: string;
-  displacedAgentId: string | null;
-  displacedName: string | null;
-  refundedCents: number;
   incomingAd: ModularAdPayload;
   leadCursorId: string;
   workerIds: string[];
@@ -87,7 +92,6 @@ interface ActiveTakeoverTimeline {
   wallCenterX: number;
   wallCenterY: number;
   replaceParts: AdPartTask[];
-  restoredLogged: boolean;
   phaseStartedAtMs: number;
   leadPathFromX: number;
   leadPathFromY: number;
@@ -170,17 +174,27 @@ const MODULAR_DEMO_ORDER: ModularNodeKey[] = [
   'panel',
 ];
 
-// Full takeover is ~2.9s. Takeovers land every ~7.5s, so the cycle must stay well under that
-// or the next takeover preempts it mid-swap.
+// Full takeover is ~5.2s. Takeovers land every ~7.5s, so the cycle must stay under that
+// or the next takeover preempts it mid-rebuild.
 const APPROACH_MS = 380;
-const REPLACE_WINDOW_MS = 2300;
+const REPLACE_WINDOW_MS = 4600;
 const RESTORE_WINDOW_MS = 220;
-// Cursor pauses on a block (dotted box) for this long after each hop, before it acts.
+// Cursor pauses on a block (dotted box) for this long after each hop, before it grabs it.
 const HOVER_MS = 130;
-const DISMANTLE_MS = 150;
-const PLACE_MS = 180;
+// Short pause at the dock while the cursor picks up the next incoming block.
+const FETCH_MS = 90;
+// The wall sits bare for this beat between the teardown pass and the rebuild pass.
+const BARE_WALL_MS = 220;
 const STEP_GAP_MS = 25;
 const LANE_STAGGER_MS = 80;
+// Docks sit this far outside the ad, on each lane's side.
+const DOCK_GAP_PX = 56;
+// A held block shrinks until its longest side is at most this many pixels.
+const CARRY_MAX_PX = 150;
+// Blocks larger than this share of the ad are layout shells: their children are hauled instead.
+const MAX_BLOCK_AREA_SHARE = 0.12;
+// Schedules longer than the window are compressed, but never below this fraction of real speed.
+const MIN_TIME_SCALE = 0.45;
 
 // Lead + 2 workers: three vertical lanes, so each agent owns a visible strip of the ad.
 const SUB_AGENT_COUNT = 2;
@@ -355,101 +369,149 @@ export function assignTasksToWorkerZones(
   return buckets;
 }
 
-/** Bezier control point: the travel arc bulges to one side of the straight route. */
-function setAdTaskRoute(task: AdPartTask, fromX: number, fromY: number, bendSign: 1 | -1) {
-  task.fromX = fromX;
-  task.fromY = fromY;
-  const dx = task.cx - fromX;
-  const dy = task.cy - fromY;
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** Bezier control point that bows a route to one side of the straight line. */
+function bowControl(from: Point, to: Point, bendSign: 1 | -1): Point {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
   const dist = Math.max(1, Math.hypot(dx, dy));
   const bend = Math.min(96, Math.max(18, dist * 0.24)) * bendSign;
-  task.ctrlX = (fromX + task.cx) / 2 + (-dy / dist) * bend;
-  task.ctrlY = (fromY + task.cy) / 2 + (dx / dist) * bend;
+  return {
+    x: (from.x + to.x) / 2 + (-dy / dist) * bend,
+    y: (from.y + to.y) / 2 + (dx / dist) * bend,
+  };
 }
 
-/** One swap: a block taken down (teardown), its incoming block placed in the same slot, or both. */
-export interface SwapStep {
-  teardown: AdPartTask | null;
-  placement: AdPartTask | null;
-}
-
-/** Each incoming block takes the nearest free outgoing block from its own template slot; leftovers stand alone. */
-export function pairSwapSteps(outgoing: AdPartTask[], incoming: AdPartTask[]): SwapStep[] {
-  const free = [...outgoing];
-  const steps: SwapStep[] = incoming.map((placement) => {
-    let nearest: AdPartTask | null = null;
-    let nearestDist = Infinity;
-    for (const candidate of free) {
-      if (candidate.group !== placement.group) continue;
-      const dist = Math.hypot(candidate.cx - placement.cx, candidate.cy - placement.cy);
-      if (dist < nearestDist) {
-        nearest = candidate;
-        nearestDist = dist;
-      }
-    }
-    if (nearest) free.splice(free.indexOf(nearest), 1);
-    return { teardown: nearest, placement };
-  });
-  for (const teardown of free) {
-    steps.push({ teardown, placement: null });
-  }
-  return steps;
-}
-
-/** Splits steps into one lane per agent, ranked by each step's lead block (teardown if any). */
-function assignSwapLanes(steps: SwapStep[], laneCount: number): SwapStep[][] {
-  const stepByLead = new Map<AdPartTask, SwapStep>();
-  for (const step of steps) {
-    stepByLead.set((step.teardown ?? step.placement) as AdPartTask, step);
-  }
-  const leads = sortTasksByReadingOrder([...stepByLead.keys()]);
-  return assignTasksToWorkerZones(leads, laneCount).map((lane) =>
-    lane.map((lead) => stepByLead.get(lead)!)
-  );
-}
-
-function swapTravelMs(fromX: number, fromY: number, task: AdPartTask): number {
-  const dist = Math.hypot(task.cx - fromX, task.cy - fromY);
+/** Empty-handed hop between blocks. */
+function hopMs(dist: number): number {
   return dist < 2 ? 0 : clamp(140 + dist * 0.4, 200, 380);
 }
 
+/** Dragging a block is slower than an empty hop. */
+function carryMs(dist: number): number {
+  return clamp(220 + dist * 0.55, 300, 560);
+}
+
 /**
- * Lanes run in parallel. Each step: travel to a block, take it down, travel to its slot,
- * put the incoming block up, then a short beat. Compresses to fit the window.
+ * Where a lane hauls blocks to and fetches blocks from: just off the ad on the lane's own side.
+ * Lanes are vertical strips left to right, so the left lane docks left, the right lane docks
+ * right and middle lanes dock above the ad; no two cursors cross while carrying.
  */
-export function scheduleSwapLanes(
-  lanes: SwapStep[][],
-  laneStarts: Array<{ x: number; y: number }>,
-  windowMs: number
+export function laneDock(
+  task: Pick<AdPartTask, 'cx' | 'cy'>,
+  laneIndex: number,
+  laneCount: number,
+  adBox: { left: number; top: number; width: number; height: number },
+  stageW: number
+): Point {
+  const side =
+    laneCount === 1
+      ? task.cx < adBox.left + adBox.width / 2
+        ? 'left'
+        : 'right'
+      : laneIndex === 0
+        ? 'left'
+        : laneIndex === laneCount - 1
+          ? 'right'
+          : 'top';
+  if (side === 'top') {
+    return { x: clamp(task.cx, 12, stageW - 12), y: Math.max(12, adBox.top - DOCK_GAP_PX) };
+  }
+  const x = side === 'left' ? adBox.left - DOCK_GAP_PX : adBox.left + adBox.width + DOCK_GAP_PX;
+  return { x: clamp(x, 12, stageW - 12), y: task.cy };
+}
+
+/**
+ * Two passes, like the reference teardown: every lane hauls its blocks off the ad to its dock,
+ * the wall sits bare for a beat, then every lane fetches the incoming blocks from its dock and
+ * drags each into its slot. Lanes run in parallel; the schedule compresses to fit the window.
+ */
+export function scheduleTeardownRebuild(
+  teardownLanes: AdPartTask[][],
+  placementLanes: AdPartTask[][],
+  laneStarts: Point[],
+  dockOf: (task: AdPartTask, laneIndex: number) => Point,
+  windowMs: number,
+  // The backdrop: hauled off last, by whichever lane frees up first, leaving the wall bare.
+  lastTeardown: AdPartTask | null = null
 ): AdPartTask[] {
   const tasks: AdPartTask[] = [];
-  lanes.forEach((lane, laneIndex) => {
-    let freeAt = laneIndex * LANE_STAGGER_MS;
-    let fromX = laneStarts[laneIndex].x;
-    let fromY = laneStarts[laneIndex].y;
-    for (const step of lane) {
-      for (const task of [step.teardown, step.placement]) {
-        if (!task) continue;
-        const travelMs = swapTravelMs(fromX, fromY, task);
-        task.workerIndex = laneIndex;
-        task.travelStartAtMs = freeAt;
-        task.arriveAtMs = freeAt + travelMs;
-        // A real hop ends in a hover on the block; a block already under the cursor acts at once.
-        task.startAtMs = task.arriveAtMs + (travelMs > 0 ? HOVER_MS : 0);
-        task.durationMs = task.kind === 'teardown' ? DISMANTLE_MS : PLACE_MS;
-        setAdTaskRoute(task, fromX, fromY, task.kind === 'teardown' ? 1 : -1);
-        freeAt = task.startAtMs + task.durationMs;
-        fromX = task.cx;
-        fromY = task.cy;
-        tasks.push(task);
-      }
-      freeAt += STEP_GAP_MS;
+  const cursorAt = laneStarts.map((p) => ({ ...p }));
+
+  // Schedules one grab-and-carry; returns when the lane is free again.
+  const schedule = (
+    task: AdPartTask,
+    laneIndex: number,
+    freeAt: number,
+    grab: Point,
+    drop: Point,
+    hoverMs: number
+  ): number => {
+    const from = cursorAt[laneIndex];
+    const travelMs = hopMs(Math.hypot(grab.x - from.x, grab.y - from.y));
+    const travelCtrl = bowControl(from, grab, 1);
+    const carryCtrl = bowControl(grab, drop, -1);
+    task.workerIndex = laneIndex;
+    task.fromX = from.x;
+    task.fromY = from.y;
+    task.ctrlX = travelCtrl.x;
+    task.ctrlY = travelCtrl.y;
+    task.grabX = grab.x;
+    task.grabY = grab.y;
+    task.dropX = drop.x;
+    task.dropY = drop.y;
+    task.carryCtrlX = carryCtrl.x;
+    task.carryCtrlY = carryCtrl.y;
+    task.travelStartAtMs = freeAt;
+    task.arriveAtMs = freeAt + travelMs;
+    task.startAtMs = task.arriveAtMs + (travelMs > 0 ? hoverMs : 0);
+    task.durationMs = carryMs(Math.hypot(drop.x - grab.x, drop.y - grab.y));
+    cursorAt[laneIndex] = { ...drop };
+    tasks.push(task);
+    return task.startAtMs + task.durationMs + STEP_GAP_MS;
+  };
+
+  const laneFreeAt = laneStarts.map((_, laneIndex) => laneIndex * LANE_STAGGER_MS);
+  teardownLanes.forEach((lane, laneIndex) => {
+    for (const task of lane) {
+      laneFreeAt[laneIndex] = schedule(
+        task,
+        laneIndex,
+        laneFreeAt[laneIndex],
+        { x: task.cx, y: task.cy },
+        dockOf(task, laneIndex),
+        HOVER_MS
+      );
+    }
+  });
+  if (lastTeardown) {
+    const lane = laneFreeAt.indexOf(Math.min(...laneFreeAt));
+    laneFreeAt[lane] = schedule(
+      lastTeardown,
+      lane,
+      laneFreeAt[lane],
+      { x: lastTeardown.cx, y: lastTeardown.cy },
+      dockOf(lastTeardown, lane),
+      HOVER_MS
+    );
+  }
+  const bareAt = Math.max(...laneFreeAt);
+
+  const rebuildAt = bareAt + BARE_WALL_MS;
+  placementLanes.forEach((lane, laneIndex) => {
+    let freeAt = rebuildAt + laneIndex * LANE_STAGGER_MS;
+    for (const task of lane) {
+      freeAt = schedule(task, laneIndex, freeAt, dockOf(task, laneIndex), { x: task.cx, y: task.cy }, FETCH_MS);
     }
   });
 
   const endMs = Math.max(0, ...tasks.map((task) => task.startAtMs + task.durationMs));
   if (endMs > windowMs) {
-    const scale = Math.max(0.5, windowMs / endMs);
+    const scale = Math.max(MIN_TIME_SCALE, windowMs / endMs);
     for (const task of tasks) {
       task.travelStartAtMs *= scale;
       task.arriveAtMs *= scale;
@@ -460,13 +522,59 @@ export function scheduleSwapLanes(
   return tasks.sort((a, b) => a.startAtMs - b.startAtMs);
 }
 
+/** Cursor position along the carry leg, u in [0, 1]. */
+function carryCursor(task: AdPartTask, u: number): Point {
+  const e = easeInOutCubic(clamp(u, 0, 1));
+  return {
+    x: quadBezier(task.grabX, task.carryCtrlX, task.dropX, e),
+    y: quadBezier(task.grabY, task.carryCtrlY, task.dropY, e),
+  };
+}
+
+/**
+ * Pins a block to the cursor during the carry leg. "hold" blends between the block sitting in its
+ * slot at full size (0) and shrunk, hanging above-left of the cursor tip (1). Teardown picks the
+ * block up and fades it as it leaves the ad; placement fades it in at the dock and sets it down.
+ */
+function applyCarryStyle(task: AdPartTask, cursor: Point, u: number) {
+  const hold =
+    task.kind === 'teardown'
+      ? easeInOutCubic(clamp(u / 0.25, 0, 1))
+      : 1 - easeInOutCubic(clamp((u - 0.7) / 0.3, 0, 1));
+  const s = task.carryScale;
+  const scale = 1 + (s - 1) * hold;
+  const centerX = cursor.x - (task.box.width * s * 0.5 + 4) * hold;
+  const centerY = cursor.y - (task.box.height * s * 0.5 + 4) * hold;
+  const opacity =
+    task.kind === 'teardown' ? 1 - clamp((u - 0.65) / 0.35, 0, 1) : clamp(u / 0.2, 0, 1);
+  const { style } = task.el;
+  style.transform = `translate3d(${(centerX - task.cx).toFixed(1)}px, ${(centerY - task.cy).toFixed(
+    1
+  )}px, 0) scale(${scale.toFixed(3)})`;
+  style.opacity = opacity.toFixed(3);
+  style.zIndex = '60';
+  // The panel keeps its own paint-edge filter; everything else gets a lift shadow while held.
+  if (task.nodeKey !== 'panel') {
+    style.filter = hold > 0.05 ? 'drop-shadow(0 10px 16px rgba(0,0,0,0.35))' : '';
+  }
+}
+
+function clearCarryStyle(task: AdPartTask, hidden: boolean) {
+  const { style } = task.el;
+  style.transform = '';
+  style.zIndex = '';
+  if (task.nodeKey !== 'panel') style.filter = '';
+  style.opacity = hidden ? '0' : '';
+}
+
 function swapVerb(task: AdPartTask, stage: 'travel' | 'hover' | 'busy' | 'done'): string {
-  if (stage === 'hover') return `targeting <${task.tag}>`;
   if (task.kind === 'teardown') {
     if (stage === 'travel') return `navigating to <${task.tag}>`;
-    return stage === 'busy' ? `dismantling <${task.tag}>` : `hauled out <${task.tag}>`;
+    if (stage === 'hover') return `targeting <${task.tag}>`;
+    return stage === 'busy' ? `hauling out <${task.tag}>` : `hauled out <${task.tag}>`;
   }
-  if (stage === 'travel') return `fetching <${task.tag}>`;
+  if (stage === 'travel') return 'fetching node';
+  if (stage === 'hover') return `fetching <${task.tag}>`;
   return stage === 'busy' ? `rebuilding <${task.tag}>` : `placed <${task.tag}>`;
 }
 
@@ -487,9 +595,8 @@ interface SwarmStageOverlayProps {
     winnerName: string | null,
     winnerColor: string | null
   ) => void;
-  onEmitLog: (entry: Omit<SwarmLogLine, 'id' | 'timestampMs'>) => void;
-  onVerbSnapshot: (verbs: Record<string, string>) => void;
-  replaySignal?: number;
+  // While true (e.g. the onboarding tour covers the wall), the first-load takeover waits.
+  deferInitialTakeover?: boolean;
 }
 
 export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
@@ -504,9 +611,7 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
   displayedAd,
   onDisplayedAdChange,
   onPhaseChange,
-  onEmitLog,
-  onVerbSnapshot,
-  replaySignal = 0,
+  deferInitialTakeover = false,
 }) => {
   const [cursorMetas, setCursorMetas] = useState<CursorVisualMeta[]>([]);
 
@@ -527,7 +632,6 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
   const lastLayerIdRef = useRef<string | null>(null);
   const initialMountTriggeredRef = useRef<boolean>(false);
   const initialMountTimerRef = useRef<number | null>(null);
-  const lastReplaySignalRef = useRef<number>(replaySignal);
 
   useEffect(() => {
     return () => {
@@ -545,8 +649,6 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
     displayedAd,
     onDisplayedAdChange,
     onPhaseChange,
-    onEmitLog,
-    onVerbSnapshot,
   });
   propsRef.current = {
     agents,
@@ -555,8 +657,6 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
     displayedAd,
     onDisplayedAdChange,
     onPhaseChange,
-    onEmitLog,
-    onVerbSnapshot,
   };
 
   const botColorMap = useMemo(() => {
@@ -639,7 +739,7 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
   );
 
   const startTakeoverChoreography = useCallback(
-    (winnerLayer: WallLayer, prevLayer: WallLayer | null, isPreempted: boolean) => {
+    (winnerLayer: WallLayer, isPreempted: boolean) => {
       const stageEl = stageRef.current;
       const stageW = stageEl?.clientWidth || 1200;
       const stageH = stageEl?.clientHeight || 640;
@@ -663,12 +763,19 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
       // Measure center of wall ad
       let wallCenterX = stageW * 0.5;
       let wallCenterY = stageH * 0.46;
+      let adBox = { left: 0, top: 0, width: stageW, height: stageH };
       if (adBoundsRef.current && stageEl) {
         const sRect = stageEl.getBoundingClientRect();
         const aRect = adBoundsRef.current.getBoundingClientRect();
         if (aRect.width > 40 && aRect.height > 40) {
-          wallCenterX = aRect.left - sRect.left + aRect.width * 0.5;
-          wallCenterY = aRect.top - sRect.top + aRect.height * 0.5;
+          adBox = {
+            left: aRect.left - sRect.left,
+            top: aRect.top - sRect.top,
+            width: aRect.width,
+            height: aRect.height,
+          };
+          wallCenterX = adBox.left + adBox.width * 0.5;
+          wallCenterY = adBox.top + adBox.height * 0.5;
         }
       }
 
@@ -722,6 +829,14 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
         });
       }
 
+      // A preempted takeover can leave blocks mid-carry: put those back in their slots before measuring.
+      adBoundsRef.current?.querySelectorAll<HTMLElement>('*').forEach((el) => {
+        if (el.style.opacity === '0') return;
+        el.style.transform = '';
+        el.style.zIndex = '';
+        el.style.opacity = '';
+      });
+
       // Outgoing = the displayed ad. Blocks a preempted takeover already removed are skipped.
       const outgoingParts = collectAdParts(adBoundsRef.current, nodeElementsRef.current).filter(
         (part) => part.el.style.opacity !== '0'
@@ -750,35 +865,53 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
           ctrlY: 0,
           travelStartAtMs: 0,
           arriveAtMs: 0,
+          grabX: 0,
+          grabY: 0,
+          dropX: 0,
+          dropY: 0,
+          carryCtrlX: 0,
+          carryCtrlY: 0,
+          carryScale: Math.min(0.7, CARRY_MAX_PX / Math.max(1, rect.width, rect.height)),
         };
       };
 
-      // Each outermost block pairs with the nearest incoming block; the backdrop panel swaps last.
+      // Outermost blocks only (children ride along). Each lane works its own vertical strip.
       const outgoingPanel = outgoingParts.find((part) => part.nodeKey === 'panel') ?? null;
       const incomingPanel = incomingParts.find((part) => part.nodeKey === 'panel') ?? null;
       // The panel's own layers (its full-size backdrop) ride with the panel, never as separate blocks.
       const isPanelPart = (panel: AdPartElement | null, part: AdPartElement) =>
         part === panel || Boolean(panel?.el.contains(part.el));
-      const steps = pairSwapSteps(
-        sortTasksByReadingOrder(
-          keepOutermost(outgoingParts.filter((part) => !isPanelPart(outgoingPanel, part))).map(
-            (part) => toSwapTask(part, 'teardown')
-          )
-        ),
-        sortTasksByReadingOrder(
-          keepOutermost(incomingParts.filter((part) => !isPanelPart(incomingPanel, part))).map(
-            (part) => toSwapTask(part, 'placement')
-          )
-        )
-      );
+      // Layout shells (the grid/columns wrapping most of the ad) are never hauled whole: anything
+      // bigger than this share of the ad splits into its children, so cursors carry real elements.
+      // An element with no child parts (e.g. a big headline) is always carried itself.
+      const maxBlockArea = adBox.width * adBox.height * MAX_BLOCK_AREA_SHARE;
+      const isCarryable = (part: AdPartElement, parts: AdPartElement[]) => {
+        const rect = part.el.getBoundingClientRect();
+        return (
+          rect.width * rect.height <= maxBlockArea ||
+          !parts.some((other) => other !== part && part.el.contains(other.el))
+        );
+      };
       const squadCount = workerIds.length + 1;
-      const lanes = assignSwapLanes(steps, squadCount);
-      if (outgoingPanel || incomingPanel) {
-        lanes[0].push({
-          teardown: outgoingPanel ? toSwapTask(outgoingPanel, 'teardown') : null,
-          placement: incomingPanel ? toSwapTask(incomingPanel, 'placement') : null,
-        });
-      }
+      const toLanes = (
+        parts: AdPartElement[],
+        panel: AdPartElement | null,
+        kind: AdPartTask['kind']
+      ) => {
+        const blocks = parts.filter((part) => !isPanelPart(panel, part));
+        return assignTasksToWorkerZones(
+          sortTasksByReadingOrder(
+            keepOutermost(blocks.filter((part) => isCarryable(part, blocks))).map((part) =>
+              toSwapTask(part, kind)
+            )
+          ),
+          squadCount
+        );
+      };
+      const teardownLanes = toLanes(outgoingParts, outgoingPanel, 'teardown');
+      const placementLanes = toLanes(incomingParts, incomingPanel, 'placement');
+      // The backdrop panel is hauled off last (bare wall) and is the first thing put back up.
+      if (incomingPanel) placementLanes[0].unshift(toSwapTask(incomingPanel, 'placement'));
 
       // Lanes start where their cursor stands: lead at center, each worker on its spawn ring.
       const ringStart = (i: number) => {
@@ -788,10 +921,13 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
           y: wallCenterY + Math.sin(angle) * 14,
         };
       };
-      const replaceParts = scheduleSwapLanes(
-        lanes,
+      const replaceParts = scheduleTeardownRebuild(
+        teardownLanes,
+        placementLanes,
         [{ x: wallCenterX, y: wallCenterY }, ...workerIds.map((_, i) => ringStart(i))],
-        REPLACE_WINDOW_MS
+        (task, laneIndex) => laneDock(task, laneIndex, squadCount, adBox, stageW),
+        REPLACE_WINDOW_MS,
+        outgoingPanel ? toSwapTask(outgoingPanel, 'teardown') : null
       );
 
       // Hide every incoming block that will be placed, then show the twin ad under the old one.
@@ -801,27 +937,11 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
       }
       setIncomingVisible(true);
 
-      const displacedId = prevLayer?.agentId || null;
-      const displacedName = prevLayer?.companyName || null;
-      const refundedCents = prevLayer?.refundedCents || 0;
-
-      propsRef.current.onEmitLog({
-        botName: winnerLayer.companyName,
-        color: winnerColor,
-        text: `spawning takeover swarm ($${(winnerLayer.rateCentsPerMin / 100).toFixed(3)}/min)`,
-        kind: isPreempted ? 'preempt' : 'rule',
-      });
-
       timelineRef.current = {
-        id: `${winnerLayer.id}-${nowPerf}`,
-        startedAtMs: nowPerf,
         phase: 'approach',
         winnerAgentId: winnerLayer.agentId,
         winnerName: winnerLayer.companyName,
         winnerColor,
-        displacedAgentId: displacedId,
-        displacedName,
-        refundedCents,
         incomingAd,
         leadCursorId,
         workerIds,
@@ -830,7 +950,6 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
         wallCenterX,
         wallCenterY,
         replaceParts,
-        restoredLogged: false,
         phaseStartedAtMs: nowPerf,
         leadPathFromX: entryCoords.x,
         leadPathFromY: entryCoords.y,
@@ -854,7 +973,7 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
     ]
   );
 
-  // Trigger the five-second swarm takeover on initial mount AND whenever the top wall layer changes
+  // Trigger the ~2.9s swarm takeover on initial mount AND whenever the top wall layer changes
   useEffect(() => {
     const topLayer = wallLayers.length > 0 ? wallLayers[wallLayers.length - 1] : null;
     if (billboard.isKillSwitchActive) {
@@ -872,26 +991,25 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
       return;
     }
 
-    // On first mount, run an immediate takeover entrance so the user sees the swarm right away!
+    // On first mount, show the previous ad and run a takeover entrance onto the top one,
+    // held back while something (the onboarding tour) covers the wall.
     if (!initialMountTriggeredRef.current) {
+      const prevLayer = wallLayers.length > 1 ? wallLayers[wallLayers.length - 2] : null;
+      if (propsRef.current.displayedAd?.id !== prevLayer?.id) {
+        propsRef.current.onDisplayedAdChange(
+          prevLayer ? wallLayerToModularPayload(prevLayer, propsRef.current.agents) : null
+        );
+      }
+      if (deferInitialTakeover) return;
       initialMountTriggeredRef.current = true;
       lastLayerIdRef.current = topLayer.id;
-      const prevLayer = wallLayers.length > 1 ? wallLayers[wallLayers.length - 2] : null;
-      if (prevLayer) {
-        propsRef.current.onDisplayedAdChange(
-          wallLayerToModularPayload(prevLayer, propsRef.current.agents)
-        );
-      } else {
-        propsRef.current.onDisplayedAdChange(null);
-      }
       initialMountTimerRef.current = window.setTimeout(() => {
         initialMountTimerRef.current = null;
         if (!propsRef.current.billboard.isKillSwitchActive && !timelineRef.current) {
           const latestLayers = propsRef.current.wallLayers;
           const latestTop = latestLayers.length > 0 ? latestLayers[latestLayers.length - 1] : topLayer;
-          const latestPrev = latestLayers.length > 1 ? latestLayers[latestLayers.length - 2] : prevLayer;
           lastLayerIdRef.current = latestTop.id;
-          startTakeoverChoreography(latestTop, latestPrev, false);
+          startTakeoverChoreography(latestTop, false);
         }
       }, 450);
       return;
@@ -902,11 +1020,9 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
         window.clearTimeout(initialMountTimerRef.current);
         initialMountTimerRef.current = null;
       }
-      const prevLayer =
-        wallLayers.length > 1 ? wallLayers[wallLayers.length - 2] : null;
       const isPreempted = Boolean(timelineRef.current);
       lastLayerIdRef.current = topLayer.id;
-      startTakeoverChoreography(topLayer, prevLayer, isPreempted);
+      startTakeoverChoreography(topLayer, isPreempted);
     } else if (
       !timelineRef.current &&
       propsRef.current.displayedAd?.id === topLayer.id
@@ -926,21 +1042,12 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
     agents,
     billboard.isKillSwitchActive,
     clearAllCursors,
+    deferInitialTakeover,
     resetAllNodeStyles,
     setIncomingVisible,
     startTakeoverChoreography,
     wallLayers,
   ]);
-
-  // Manual Replay trigger
-  useEffect(() => {
-    if (replaySignal === lastReplaySignalRef.current) return;
-    lastReplaySignalRef.current = replaySignal;
-    const topLayer = wallLayers.length > 0 ? wallLayers[wallLayers.length - 1] : null;
-    if (!topLayer) return;
-    const prevLayer = wallLayers.length > 1 ? wallLayers[wallLayers.length - 2] : null;
-    startTakeoverChoreography(topLayer, prevLayer, Boolean(timelineRef.current));
-  }, [replaySignal, startTakeoverChoreography, wallLayers]);
 
   // 60fps Takeover Choreography Loop (completely quiet when idle!)
   useEffect(() => {
@@ -979,13 +1086,14 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
             tl.phaseStartedAtMs = nowPerf;
           }
         } else if (tl.phase === 'replace') {
-          // ~2.3s: lanes work top-to-bottom. Each block gets a dotted box as the cursor lands, is taken down, then its incoming block goes in the same slot.
+          // ~4.6s: every lane hauls its blocks off the ad to its dock, the wall sits bare,
+          // then every lane fetches the incoming blocks from its dock and drags them into place.
           let allDone = true;
           const focus = new Map<string, AdPartTask>();
 
           for (const task of tl.replaceParts) {
-            const localT = (phaseElapsed - task.startAtMs) / task.durationMs;
-            if (localT < 1) allDone = false;
+            const u = (phaseElapsed - task.startAtMs) / task.durationMs;
+            if (u < 1) allDone = false;
 
             // A cursor follows its lane: its first unfinished block, or its last block once the lane is idle.
             const workerId = squadAllIds[task.workerIndex % squadAllIds.length];
@@ -993,36 +1101,16 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
             if (!prev || prev.startAtMs + prev.durationMs <= phaseElapsed) {
               focus.set(workerId, task);
             }
-            const isDone = localT >= 1;
 
-            if (task.kind === 'teardown') {
-              if (isDone) {
-                task.el.style.opacity = '0';
-              } else if (localT >= 0) {
-                const eased = easeInOutCubic(localT);
-                task.el.style.transform = `translate3d(0px, ${(18 * eased).toFixed(1)}px, 0) scale(${(
-                  1 -
-                  0.3 * eased
-                ).toFixed(3)})`;
-                task.el.style.opacity = `${1 - eased}`;
-                if (task.nodeKey) {
-                  task.el.style.filter = 'drop-shadow(0 14px 24px rgba(0,0,0,0.42))';
-                }
+            if (u >= 1) {
+              // Settle once: teardown stays hidden off the ad, placement rests in its slot.
+              const { style } = task.el;
+              if (task.kind === 'teardown' && style.opacity !== '0') clearCarryStyle(task, true);
+              if (task.kind === 'placement' && (style.zIndex === '60' || style.opacity === '0')) {
+                clearCarryStyle(task, false);
               }
-            } else if (isDone) {
-              task.el.style.transform = '';
-              task.el.style.opacity = '';
-              task.el.style.filter = '';
-            } else if (localT >= 0) {
-              const eased = easeOutExpo(localT);
-              task.el.style.transform = `translate3d(0px, ${(30 * (1 - eased)).toFixed(
-                1
-              )}px, 0) scale(${(0.94 + 0.06 * eased).toFixed(3)})`;
-              task.el.style.opacity = `${Math.min(1, localT * 2.6)}`;
-              if (task.nodeKey) {
-                task.el.style.filter =
-                  localT < 0.86 ? 'drop-shadow(0 12px 22px rgba(0,0,0,0.4))' : 'none';
-              }
+            } else if (u >= 0) {
+              applyCarryStyle(task, carryCursor(task, u), u);
             }
           }
 
@@ -1033,24 +1121,26 @@ export const SwarmStageOverlay: React.FC<SwarmStageOverlayProps> = ({
                 clamp((phaseElapsed - task.travelStartAtMs) / travelSpan, 0, 1)
               );
               activeAssignments.set(workerId, {
-                tx: quadBezier(task.fromX, task.ctrlX, task.cx, travelEase),
-                ty: quadBezier(task.fromY, task.ctrlY, task.cy, travelEase),
+                tx: quadBezier(task.fromX, task.ctrlX, task.grabX, travelEase),
+                ty: quadBezier(task.fromY, task.ctrlY, task.grabY, travelEase),
                 verb: swapVerb(task, 'travel'),
               });
               continue;
             }
+            const carryEnd = task.startAtMs + task.durationMs;
             const stage =
-              phaseElapsed < task.startAtMs
-                ? 'hover'
-                : phaseElapsed < task.startAtMs + task.durationMs
-                  ? 'busy'
-                  : 'done';
-            activeAssignments.set(workerId, {
-              tx: task.cx,
-              ty: task.cy,
-              verb: swapVerb(task, stage),
-            });
-            if (stage !== 'done') boxFocus.set(workerId, task);
+              phaseElapsed < task.startAtMs ? 'hover' : phaseElapsed < carryEnd ? 'busy' : 'done';
+            const at =
+              stage === 'hover'
+                ? { x: task.grabX, y: task.grabY }
+                : stage === 'busy'
+                  ? carryCursor(task, (phaseElapsed - task.startAtMs) / task.durationMs)
+                  : { x: task.dropX, y: task.dropY };
+            activeAssignments.set(workerId, { tx: at.x, ty: at.y, verb: swapVerb(task, stage) });
+            // Dotted box: on the block while the cursor targets it; on the empty slot while a block is dragged in.
+            if (task.kind === 'teardown' ? stage === 'hover' : stage === 'busy') {
+              boxFocus.set(workerId, task);
+            }
           }
 
           if (allDone || phaseElapsed >= REPLACE_WINDOW_MS) {

@@ -193,27 +193,17 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
           data-node="panel"
           style={{
             background: spec.panelBg,
+            borderColor: spec.accentColor,
+            boxShadow: `10px 10px 0 rgba(0,0,0,0.45), inset 0 0 80px ${spec.accentColor}22`,
             willChange: 'transform, opacity',
           }}
-          className="absolute inset-0 z-20 overflow-hidden pointer-events-none mix-blend-multiply opacity-90 paint-edge"
+          className="absolute inset-1 sm:inset-2 z-20 overflow-hidden rounded-lg border-[3px] pointer-events-none paint-edge"
         >
           <div
             className="absolute inset-0 opacity-85"
             style={{ backgroundImage: backdrop?.image ?? spec.gridOverlay, backgroundSize: backdrop?.size }}
           />
         </div>
-
-        {/* NODE 2: Top highlight bar / stripe frame */}
-        <span
-          ref={(el) => registerNodeRef('highlight-bar', el)}
-          data-node="highlight-bar"
-          style={{
-            backgroundColor: spec.accentColor,
-            boxShadow: `0 0 18px ${spec.accentColor}66`,
-            willChange: 'transform, opacity',
-          }}
-          className="relative z-[21] block h-1.5 w-24 sm:w-36 rounded-full pointer-events-none"
-        />
 
         {/* NODE 3 & 4: Corner structural accents */}
         <span
@@ -236,10 +226,10 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
         />
 
         {/* MIDDLE ROW: logo card beside the headline on wide walls, stacked on narrow ones */}
-        <div className="relative z-[22] flex-1 grid grid-cols-1 xl:grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-6 xl:gap-10">
+        <div className="relative z-[22] flex-1 grid grid-cols-1 md:grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-6 md:gap-10">
           {/* TOP HEADER ROW: Logo + Company Name */}
-          <div className="relative z-[22] min-w-0 flex flex-col items-center gap-2 text-center">
-            <div className="flex flex-col items-center gap-2">
+          <div className="relative z-[22] min-w-0 flex flex-col items-center md:items-start gap-2 text-center md:text-left">
+            <div className="flex flex-col items-center md:items-start gap-2">
               {/* NODE 5: Startup logo / icon badge */}
               <img
                 ref={(el) => registerNodeRef('logo', el)}
@@ -255,7 +245,7 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
                   '--logo-aspect': logoAspect,
                   '--logo-h': 'min(34vh, max(25vh, calc(36rem / var(--logo-aspect))))',
                 } as React.CSSProperties}
-                className="h-24 sm:h-36 xl:h-[var(--logo-h)] w-auto max-w-[min(26rem,100%)] xl:w-[min(36rem,44vw,calc(var(--logo-h)*var(--logo-aspect)))] xl:max-w-[min(36rem,44vw)] rounded-xl object-contain border-2 shadow-lg bg-white p-1.5 pointer-events-none"
+                className="h-24 sm:h-36 md:h-[var(--logo-h)] w-auto max-w-[min(26rem,100%)] md:w-[min(30rem,36vw,calc(var(--logo-h)*var(--logo-aspect)))] md:max-w-[min(30rem,36vw)] rounded-xl object-contain border-2 shadow-lg bg-white p-1.5 pointer-events-none"
               />
 
               {/* NODE 6: Promo badge / pill */}
@@ -288,7 +278,19 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
           </div>
 
           {/* CENTER TYPOGRAPHY: Main Headline & Subcopy */}
-          <div className="relative z-[22] min-w-0 space-y-2.5 max-w-3xl">
+          <div className="relative z-[22] min-w-0 space-y-3 max-w-3xl">
+            {/* NODE 2: Top highlight bar / stripe frame */}
+            <span
+              ref={(el) => registerNodeRef('highlight-bar', el)}
+              data-node="highlight-bar"
+              style={{
+                backgroundColor: spec.accentColor,
+                boxShadow: `0 0 18px ${spec.accentColor}66`,
+                willChange: 'transform, opacity',
+              }}
+              className="relative z-[21] block h-1.5 w-16 sm:w-24 rounded-full pointer-events-none"
+            />
+
             {/* NODE 7: Main Headline */}
             <h1
               ref={(el) => registerNodeRef('headline', el)}
@@ -297,7 +299,7 @@ export const ModularWallAd: React.FC<ModularWallAdProps> = ({
                 color: spec.headlineColor,
                 willChange: 'transform, opacity',
               }}
-              className={`font-stencil uppercase tracking-tight leading-[0.95] text-3xl sm:text-5xl md:text-[clamp(2.75rem,6vh,4rem)] text-balance pointer-events-none ${
+              className={`font-stencil uppercase tracking-tight leading-[0.95] text-4xl sm:text-5xl md:text-[clamp(3rem,8vh,5.5rem)] text-balance pointer-events-none ${
                 spec.isAngled ? '-skew-x-3' : ''
               }`}
             >
